@@ -191,9 +191,13 @@ local server = selenite.http.serve({ host = "127.0.0.1", port = 8080 })
 | --- | --- | --- | --- |
 | `on_request` | function | nil | Fallback when no route matches |
 | `on_error` | function | nil | Reserved for server-level errors |
-| `max_body_bytes` | integer | 8388608 | Reject larger bodies with `413`, `0` disables the explicit cap |
-| `max_header_bytes` | integer | 65536 | Request line and header byte limit before `431` |
-| `max_headers` | integer | 100 | Request header count limit before `431` |
+| `max_body_bytes` | integer | 8388608 | Request body cap and `server:ws` message cap, `0` disables the request body cap and uses the 64 MiB WebSocket fallback |
+| `max_response_bytes` | integer | initial `max_body_bytes` | Buffered response cap before `response_too_large`, `0` disables, streaming responses unaffected |
+| `max_header_bytes` | integer | 65536 | Aggregate request line and header byte limit before `431`, `0` disables |
+| `max_headers` | integer | 100 | Request header count limit before `431`, `0` disables |
+| `max_header_name_bytes` | integer | 256 | Single header name byte limit before `431`, `0` disables |
+| `max_header_value_bytes` | integer | 8192 | Single header value byte limit before `431`, `0` disables |
+| `max_url_bytes` | integer | 8192 | Request target byte limit before `414`, `0` disables |
 | `header_timeout_ms` | integer | 30000 | Header receive deadline |
 | `body_timeout_ms` | integer | 30000 | Body receive deadline |
 | `idle_timeout_ms` | integer | 60000 | Cap on header, body, and keep-alive waits |
@@ -203,13 +207,14 @@ local server = selenite.http.serve({ host = "127.0.0.1", port = 8080 })
 | `max_connections` | integer | 1024 | Concurrent accepted connection cap, `0` disables |
 | `backlog` | integer | 1024 | Listener backlog |
 | `http2` | boolean | true when compiled in | HTTP/2 over TLS with ALPN `h2`, `nil, "http2_unavailable"` when `true` without support |
-| `max_concurrent_streams` | integer | 100 | HTTP/2 streams per connection, `0` disables explicit cap |
-| `max_header_list_size` | integer | 65536 | HTTP/2 decoded header bytes with 32 byte per header overhead before `431`, `0` disables cap |
+| `max_concurrent_streams` | integer | 100 | HTTP/2 streams per connection, `0` disables the explicit cap |
+| `max_header_list_size` | integer | 65536 | HTTP/2 decoded header bytes with 32 byte per header overhead before `431`, `0` disables |
 | `stream_buffer_bytes` | integer | 1048576 | HTTP/2 per-stream response buffer high-water mark |
 | `shutdown_timeout_ms` | integer | 1000 | HTTP/2 GOAWAY drain before active streams and connections close |
 | `http3` | boolean | false | HTTP/3 over UDP when compiled in, `nil, "http3_unavailable"` when unavailable |
 | `alt_svc` | boolean | true | `Alt-Svc` on HTTP/1.1 and HTTP/2 responses while HTTP/3 is active |
 | `expose_errors` | boolean | false | Return handler error text instead of generic message |
+| `send_queue_capacity` | integer | 256 | WebSocket upgrade outbound frame queue capacity, valid values 1 to 65536, invalid values use the default |
 | `compression` | boolean | false | Response compression when zlib is built, request decoding follows build flag |
 | `compression_min_bytes` | integer | 256 | Buffered body minimum for compression, `0` compresses all, negative uses default |
 | `tls` | boolean | false | Listener TLS switch, true or `cert_pem`/`key_pem` accepts `https` |
@@ -217,10 +222,19 @@ local server = selenite.http.serve({ host = "127.0.0.1", port = 8080 })
 | `key_pem` | string | nil | Inline PEM private key, enables TLS |
 | `io_workers` | string or integer | `"1"` | I/O worker count, `"auto"` or an integer capped by runtime `io_threads` |
 
+- Startup-only options are `host`, `port`, `on_request`, `on_error`, `tls`, `cert_pem`, `key_pem`, `backlog`, `http2`, `http3`, `alt_svc`, and `io_workers`.
+- Other server options are tunable at runtime through `server:configure`, and `server:config` reports their current values.
+- Size limits accept `0` to disable the cap, and negative numeric values reset that option to its default.
+- Timeouts use `0` to disable the timer, and negative values reset to the default timeout.
+- `max_response_bytes` defaults to the initial `max_body_bytes` value and is independent of it after creation.
+- `max_response_bytes` caps buffered `res:send` and `res:json` responses only, and streaming responses are not capped.
 - `io_workers = "auto"` resolves from the runtime CPU budget and is capped by the runtime `io_threads`.
 - An integer above the runtime `io_threads` returns `nil, "io_workers_unavailable"`.
 - Invalid values return `nil, "invalid_argument"`.
-- Calls on the same fixed host and port in the same runtime return the existing server userdata instead of attempting a second bind.
+- Calls on the same explicit host and port in the same runtime return the existing server userdata instead of attempting a second bind.
+  - If the repeated call supplies an options table, its tunable options are validated and applied.
+  - Startup-only keys in a repeated call are ignored, and routes, middleware, WebSocket routes, `on_request`, and `on_error` are not replaced.
+  - Invalid tunable options in a repeated call return `nil, "invalid_argument"` and leave the existing server unchanged.
   - `port = 0` creates a distinct server on each call.
   - Closing the server or collecting its userdata releases the endpoint for reuse.
 - Registering the same method and path again replaces the existing route handler.
@@ -240,6 +254,8 @@ server:patch(path [, middleware ...], handler) -> server
 server:head(path [, middleware ...], handler) -> server
 server:options(path [, middleware ...], handler) -> server
 server:ws(path, handlers) -> server
+server:configure(options) -> server | nil, code, message
+server:config() -> table
 server:close() -> boolean
 server:stop() -> boolean
 server:port() -> integer
@@ -256,6 +272,31 @@ server:io_workers() -> integer
 - `CONNECT` and `TRACE` return `405`.
   - Route-level middleware runs before the handler.
   - `close` and `stop` are aliases.
+
+### Live configuration
+
+- `server:configure(options)` validates and applies tunable options to the running server and returns the server.
+  - A partial table changes only the options it mentions.
+  - `max_connections` applies to new connections, while existing connections stay usable.
+  - `server:ws` uses the current `max_body_bytes` for new upgrades, with `0` using the 64 MiB fallback.
+- `server:config()` returns a fresh table of current tunable values, and mutating it does not affect the server.
+- `server:configure` returns `nil, "immutable_option"` for startup-only options, `nil, "invalid_argument"` for a non-table, unknown key, or wrong value type, and `nil, "closed"` after close begins.
+- Failed configure calls leave the server unchanged.
+
+```lua
+local server = selenite.http.serve("127.0.0.1", 8080, {
+    max_body_bytes = 1024 * 1024,
+})
+
+server:configure({
+    max_body_bytes = 256 * 1024,
+    max_response_bytes = 0,
+    max_header_value_bytes = 4096,
+    handler_timeout_ms = 15000,
+})
+
+local current = server:config()
+```
 
 ```lua
 local server = selenite.http.serve("127.0.0.1", 8080, {
@@ -559,10 +600,10 @@ res:drain() -> boolean, err
 ```
 
 - `status` accepts 100 to 599, `header` validates the name and value and sets one header, and `headers` sets or replaces several from a string table.
-- `json` encodes with `selenite.codecs.json`, sets `content-type: application/json`, and finishes, returning `nil, "json_error"` on encode failure or `nil, "json_too_large"` when text exceeds `max_body_bytes`.
+- `json` encodes with `selenite.codecs.json`, sets `content-type: application/json`, and finishes, returning `nil, "json_error"` on encode failure or `nil, "json_too_large"` when text exceeds `max_response_bytes`.
 - `redirect` sets `location`, picks a 3xx status, and finishes, defaulting to `303` for POST and `302` otherwise, with an explicit status in 300 to 399.
 - `cookie` appends one `Set-Cookie` with options `path`, `domain`, `max_age` seconds, `expires` as Unix seconds or date string, `secure`, `http_only`, and `same_site` (`"strict"`, `"lax"`, or `"none"`).
-- `send` buffers the body and finishes, bodies above `max_body_bytes` return `nil, "response_too_large"` with a generic `500`, and methods after finishing return `nil, "finished"`.
+- `send` buffers the body and finishes, bodies above `max_response_bytes` return `nil, "response_too_large"` with a generic `500`, and methods after finishing return `nil, "finished"`.
 - A handler returning without finishing a buffered response gets `500`, and returning after starting a stream ends it normally.
 
 ### Streaming responses
@@ -621,8 +662,9 @@ end)
 ### HTTP/2
 
 - Available over TLS with nghttp2 when `http2` is not false, and ALPN advertises `h2` and `http/1.1` while plaintext listeners stay HTTP/1.1 with no h2c.
-- Enforces `max_concurrent_streams`, `max_header_list_size`, `max_header_bytes`, `max_headers`, `max_body_bytes`, and `stream_buffer_bytes`.
-- Excess streams are refused without disturbing active streams, and oversized headers return `431`.
+- Enforces `max_concurrent_streams`, `max_header_list_size`, `max_header_bytes`, `max_headers`, `max_header_name_bytes`, `max_header_value_bytes`, `max_url_bytes`, `max_body_bytes`, and `stream_buffer_bytes`.
+- Excess streams are refused without disturbing active streams, oversized request targets return `414`, and oversized headers return `431`.
+- Existing connections receive updated `max_concurrent_streams` and `max_header_list_size` limits through `server:configure`.
 - Handler timeouts and stream resets cancel only that stream task, while connection errors cancel all stream tasks.
 - `close()` and `stop()` stop accepting and send GOAWAY, draining active streams up to `shutdown_timeout_ms`.
 - HTTP/3 is unavailable in this build, `http3 = true` returns `nil, "http3_unavailable"`, and no `Alt-Svc` header is emitted.
@@ -652,6 +694,7 @@ server:ws("/socket", {
 - Registering the same path again replaces the existing upgrade route, and passing `nil` or `false` as the handler table removes it.
 - The route upgrades the connection and returns a socket with the same methods as `selenite.ws`.
 - Invalid upgrades return `400` or `426`.
+- The message cap uses the current `max_body_bytes`, and `0` uses the 64 MiB WebSocket fallback.
 - See [WebSocket](WebSocket) for handshake authorization.
 
 ## Security defaults
@@ -672,19 +715,21 @@ Errors use the shared error table with `code` and `message`.
 
 | Code | Meaning |
 | --- | --- |
-| `invalid_argument` | Invalid header, URL, userinfo, port, parser option, or session option |
+| `invalid_argument` | Invalid header, URL, userinfo, port, parser option, session option, configure table, or unknown configure key |
+| `immutable_option` | `server:configure` receives a startup-only option |
+| `closed` | `server:configure` runs after close begins or completes |
 | `tls_unavailable` | TLS without TLS support |
 | `tls_error` | Bad certificate or key PEM, or TLS handshake failure |
 | `http2_unavailable` | `http2 = true` without HTTP/2 support |
 | `io_workers_unavailable` | Server `io_workers` exceeds the runtime `io_threads` |
 | `http3_unavailable` | HTTP/3 requested when unavailable |
-| `response_too_large` | Response exceeds `max_response_bytes` or `res:send` body exceeds `max_body_bytes` |
+| `response_too_large` | Buffered response exceeds `max_response_bytes` |
 | `too_large` | Parser body exceeds the effective limit or JSON input cap |
 | `invalid_content_type` | `req:json` content type is missing or not `application/json` |
 | `invalid_json` | `req:json` received invalid JSON or an empty body |
 | `invalid_form` | `req:form` received a truncated or non-hex percent escape |
 | `json_error` | `res:json` encode failure |
-| `json_too_large` | Encoded JSON exceeds `max_body_bytes` |
+| `json_too_large` | Encoded JSON exceeds `max_response_bytes` |
 | `finished` | Response method called after finishing |
 | `queue_full` | Write queue or HTTP/2 stream buffer pressure reached |
 | `reentrant` | `selenite.util.await` called inside a handler |

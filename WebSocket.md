@@ -238,6 +238,7 @@ server:ws("/socket", {
 - One message callback per socket.
 - Client `max_message` rejects larger messages when positive, and `0` uses the 64 MiB cap.
 - Server message size uses `max_body_bytes`, and `0` uses the 64 MiB cap.
+- On `server:ws`, the message cap follows the current HTTP server `max_body_bytes`.
 - `send_queue_capacity` bounds outbound frames per socket.
 - Upgrades use `server:ws`, and normal HTTP handlers cannot upgrade in place.
 
