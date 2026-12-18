@@ -300,6 +300,54 @@ server:use(function(err, req, res, next)
 end)
 ```
 
+### Routers
+
+```text
+selenite.http.router() -> router
+
+router:use([prefix,] fn) -> router
+router:route(method, path [, middleware ...], handler) -> router
+router:get(path [, middleware ...], handler) -> router
+router:post(path [, middleware ...], handler) -> router
+router:put(path [, middleware ...], handler) -> router
+router:delete(path [, middleware ...], handler) -> router
+router:patch(path [, middleware ...], handler) -> router
+router:head(path [, middleware ...], handler) -> router
+router:options(path [, middleware ...], handler) -> router
+```
+
+- Pass a router as the final argument to a server route helper to mount it under that path.
+  - `server:get("/foo", router)` mounts the router for `GET` routes under `/foo`.
+  - `server:route("*", "/foo", router)` mounts all router methods under `/foo`.
+  - Router routes whose method does not match the mount method are skipped, and `*` routes become the mount method.
+- Mounted paths keep the full request path in `req.path`, and `req.params` includes parameters from both mount and router paths.
+- Router middleware runs only for requests matched by routes inside that router.
+  - `router:use([prefix,] fn)` matches prefixes relative to the router root.
+  - Mount route-level middleware runs before router middleware, which runs before route-level middleware and the handler.
+  - Router error middleware applies only to mounted routes from that router.
+- Mounting copies the router routes and middleware.
+  - Adding routes or middleware to the router later does not change existing mounts.
+  - The same router can be mounted on multiple servers and prefixes.
+- Routers mount only on servers.
+  - Mounting a router inside another router is not supported.
+
+```lua
+local foo = selenite.http.router()
+foo:use(function(req, res, next)
+    req.state.foo = true
+    next()
+end)
+foo:get("/bar", function(req, res)
+    res:send(req.path)
+end)
+
+local server = selenite.http.serve("127.0.0.1", 8080)
+server:get("/foo", foo)
+server:get("/bar", function(req, res)
+    res:send(req.path)
+end)
+```
+
 ### Sessions
 
 ```text
