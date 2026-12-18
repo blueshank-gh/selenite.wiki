@@ -13,11 +13,11 @@ selenite.runtime.wait([timeout]) -> boolean
 
 ## Pump model
 
-`selenite.runtime.poll` owns scheduling and `selenite.runtime.errors` owns error delivery.\
-`selenite.runtime([options])` remains the compatibility combined pump and runs poll followed by errors.\
-Use `runtime()` for simple loops, or call `poll()` and `errors()` separately when a host wants to control when callback errors are reported.\
-`on_error` receives errors only when `runtime()` or `errors()` drains them, not when `poll()` runs.\
-`wait()` wakes for scheduling work or queued errors, so a split host loop calls both halves after it returns true.
+- `poll()` owns scheduling and `errors()` owns error delivery.
+- `runtime([options])` is the compatibility combined pump and runs poll followed by errors.
+- Use `runtime()` for simple loops, or call `poll()` and `errors()` separately when a host controls error reporting independently.
+- `on_error` receives errors only when `runtime()` or `errors()` drains them, not when `poll()` runs.
+- `wait()` wakes for scheduling work or queued errors, so a split host loop calls both halves after it returns true.
 
 ```lua
 while selenite.runtime.wait(1.0) do
@@ -28,23 +28,31 @@ end
 
 ## poll
 
-`selenite.runtime.poll` drains events and resumes ready tasks without consuming the error queue or invoking `on_error`.\
-It accepts the same per-call options as `selenite.runtime()`, returns a stats table with `drained` and `handles`, and leaves callback errors queued for `errors()` or `runtime()`.\
-Inside a callback it returns `nil, "reentrant"`.
+`selenite.runtime.poll` drains events and resumes ready tasks without consuming errors or invoking `on_error`.
+
+- Accepts the same per-call options as `selenite.runtime()`.
+- Returns a stats table with `drained` and `handles`.
+- Leaves callback errors queued for `errors()` or `runtime()`.
+- Returns `nil, "reentrant"` inside a callback.
 
 ## errors
 
-`selenite.runtime.errors` drains the error queue and returns a 1-based array of callback errors without draining events or resuming tasks.\
-When `on_error` is installed, each drained error is passed to the handler and remains in the returned batch.\
-Errors thrown by the handler are queued with source `on_error` for the next drain.\
-Inside a callback it returns `nil, "reentrant"`.
+`selenite.runtime.errors` drains the error queue and returns a 1-based array of callback errors without draining events or resuming tasks.
+
+- Passes each drained error to `on_error` when the handler is installed.
+- Still returns the full drained batch to the caller.
+- Queues errors thrown by the handler with source `on_error` for the next drain.
+- Returns `nil, "reentrant"` inside a callback.
 
 ## wait
 
-`selenite.runtime.wait` blocks the owner thread until scheduling work or a queued error is pending, the timeout expires, or shutdown begins.\
-It does not dispatch callbacks or drain work, so call `poll()`, `errors()`, or `runtime()` after it returns true.\
-The optional timeout is in seconds and must be non-negative.\
-It returns false on timeout or shutdown, and returns `nil, "invalid_argument"` for a bad timeout or `nil, "reentrant"` inside a callback.
+`selenite.runtime.wait` blocks the owner thread until scheduling work or a queued error is pending, the timeout expires, or shutdown begins.
+
+- Does not dispatch callbacks or drain work, so call `poll()`, `errors()`, or `runtime()` after it returns true.
+- Takes an optional timeout in seconds that must be non-negative.
+- Returns false on timeout or shutdown.
+- Returns `nil, "invalid_argument"` for a bad timeout.
+- Returns `nil, "reentrant"` inside a callback.
 
 ```lua
 while selenite.runtime.wait(1.0) do
@@ -197,8 +205,10 @@ err = {
 
 Some modules add fields such as `module`, `handle`, `mqtt_code`, `data`, and `cause`.
 
-A Lua error raised inside a callback does not unwind into the host.\
-It is written to stderr when accepted and queued for the next `runtime()` second return value or `errors()` result:
+A Lua error raised inside a callback does not unwind into the host.
+
+- The error is written to stderr when accepted by the error queue.
+- It is queued for the next `runtime()` second return value or `errors()` result.
 
 ```text
 err = {
@@ -207,9 +217,10 @@ err = {
 }
 ```
 
-Use `selenite.runtime.on_error(fn)` to receive each error as `runtime()`, `errors()`, or an await pump drains it instead of looping over the return value.\
-`poll()` never invokes the handler because it does not drain errors.\
-Passing `nil` clears the handler.
+Use `selenite.runtime.on_error(fn)` to receive each error as `runtime()`, `errors()`, or an await pump drains it instead of looping over the return value.
+
+- `poll()` never invokes the handler because it does not drain errors.
+- Passing `nil` clears the handler.
 
 ```text
 selenite.runtime.on_error([fn]) -> boolean
@@ -225,14 +236,16 @@ hook.Add("Think", "Selenite.Pump", function()
 end)
 ```
 
-`runtime()` and `errors()` describe the same errors, and each call clears the queue it drains.\
-When `on_error` is installed, the handler receives each drained error and the same batch is still returned to the caller.\
-Runtime error sources include `http handler`, `http middleware`, `http session`, `ws handshake`, `on_error`, and `promise`.\
-The error queue keeps the oldest queued entries and drops the newest when `max_errors` or `max_error_bytes` is reached.\
-Messages are truncated at 16384 bytes before queuing, and `stderr` logging stops for dropped entries.\
-Errors thrown by the `on_error` handler are reported with source `on_error` without stopping the remaining batch.\
-Clearing or replacing `on_error` mid-batch stops handler delivery, keeps the returned batch from `runtime()`, and requeues remaining errors for await pumps.\
-Pending errors are cleared during runtime shutdown.
+### Callback error queue
+
+- `runtime()` and `errors()` drain the same queue, and each call clears the batch it drains.
+- When `on_error` is installed, the handler receives each drained error while the caller still receives the same batch.
+- Callback error sources include `http handler`, `http middleware`, `http session`, `ws handshake`, `on_error`, and `promise`.
+- The queue keeps the oldest entries and drops the newest when `max_errors` or `max_error_bytes` is reached.
+- Messages truncate at 16384 bytes before queuing, and `stderr` logging stops for dropped entries.
+- Errors thrown by `on_error` are reported with source `on_error` and do not stop the remaining batch.
+- Clearing or replacing `on_error` mid-batch stops handler delivery, preserves the returned `runtime()` batch, and requeues remaining errors for await pumps.
+- Runtime shutdown clears pending errors.
 
 Shared codes:
 
