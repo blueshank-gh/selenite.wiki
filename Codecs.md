@@ -1,7 +1,7 @@
 # Codecs
 
-`selenite.codecs` provides JSON, XML, hex, and base64 helpers.\
-JSON and XML live here rather than under `selenite.util`.
+`selenite.codecs` provides JSON, XML, CSV, HTML escaping, form encoding, hex, and base64 helpers.\
+Data formats and escaping helpers live here rather than under `selenite.util`.
 
 All codec functions are synchronous and run on the owner thread.\
 Failures return `nil` plus an error table with `module = "codecs"`.
@@ -85,6 +85,78 @@ print(root.name, root.attributes.id, root.children[1].text)
 Parse failures use `xml_error`.\
 Encode failures use `invalid_argument` or `xml_error`.
 
+## CSV
+
+```text
+selenite.codecs.csv.encode(rows [, options]) -> string, err
+selenite.codecs.csv.decode(text [, options]) -> table, err
+```
+
+`encode` accepts an array of rows.\
+Without `header`, each row is an array of strings.\
+With `header`, rows are arrays or tables keyed by header name, and missing values become empty strings.
+Output uses CRLF record endings and quotes fields containing delimiters, quotes, or newlines.
+
+### Encode options
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `delimiter` | string | `","` | Single-character field separator |
+| `header` | table | none | Array of column names to prepend and use for header-keyed rows |
+
+### Decode options
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `delimiter` | string | `","` | Single-character field separator |
+| `header` | boolean | false | Map rows by the first row instead of returning arrays |
+
+- Delimiters cannot be a quote or newline.
+- All cells remain strings and are not converted to numbers or booleans.
+- Decoding with `header = true` rejects empty or duplicate header names and fills missing cells with `""`.
+- Encoding with `header` rejects unknown header keys and extra columns.
+- CSV input and output are capped at 100000 rows and 1024 columns.
+- CSV decode input is capped at 8 MiB and encode output is capped at 64 MiB.
+- Parse failures use `csv_error` and encode failures use `invalid_argument`.
+
+```lua
+local text = selenite.codecs.csv.encode({ { "name", "age" }, { "Ada", "36" } })
+local rows = selenite.codecs.csv.decode(text, { header = true })
+```
+
+## HTML
+
+```text
+selenite.codecs.html.escape(value) -> string, err
+```
+
+- Escapes `&`, `<`, `>`, `"`, and `'` for HTML text and quoted attribute values.
+- Input is capped at 8 MiB.
+- Non-string or oversized input returns `invalid_argument`.
+- The helper escapes values and does not sanitize HTML.
+
+```lua
+local value = selenite.codecs.html.escape('<a href="x">x</a>')
+```
+
+## Form
+
+```text
+selenite.codecs.form.encode(fields) -> string, err
+selenite.codecs.form.decode(text) -> table, err
+```
+
+- `encode` accepts a table of string keys and string values, sorts keys, uses `+` for spaces, and percent-encodes reserved bytes.
+- `decode` returns a table of string values, maps `+` to space, skips empty pairs, uses the last value for duplicate keys, and accepts an empty key.
+- Both helpers use the same form-body rules as `req:form()`.
+- Malformed percent escapes return `invalid_form`.
+- Non-table fields and non-string keys or values return `invalid_argument`.
+
+```lua
+local body = selenite.codecs.form.encode({ name = "Ada Lovelace" })
+local fields = selenite.codecs.form.decode(body)
+```
+
 ## Hex
 
 ```text
@@ -124,9 +196,11 @@ local value = selenite.codecs.base64.decode(text)
 
 | Code | Meaning |
 | --- | --- |
-| `invalid_argument` | Bad Lua value, size, hex, or base64 input |
+| `invalid_argument` | Bad Lua value, option, or input rejected by a helper |
 | `json_error` | JSON encode or decode failed, including input size or depth |
 | `xml_error` | XML parse or encode failed |
+| `csv_error` | CSV parse failed, including input size, row, column, or header errors |
+| `invalid_form` | Form input contains a malformed percent escape |
 
 ## See also
 
