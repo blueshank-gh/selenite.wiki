@@ -95,7 +95,7 @@ selenite.util.await(fn [, timeout]) -> ...
 selenite.util.await(promise [, timeout]) -> value, err
 ```
 
-The function form runs `fn` in a new coroutine, pumps `selenite.runtime()` while suspended, and returns the coroutine's results.
+The function form runs `fn` in a new coroutine, pumps `selenite.runtime()`, and waits on runtime work while suspended, then returns the coroutine's results.
 
 ```lua
 local response, err = selenite.util.await(function()

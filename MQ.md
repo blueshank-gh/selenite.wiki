@@ -30,7 +30,7 @@ selenite.mq.connect(url [, options]) -> client, err
 | `connect_timeout_ms` | integer | 30000 | TCP connect and `CONNACK` wait |
 | `verify_tls` | boolean | true | Verify broker certificate for `mqtts` |
 | `server_name` | string | host | SNI and certificate host name |
-| `ca_pem` | string | nil | Inline PEM CA bundle for `mqtts` |
+| `ca_pem` | string | nil | Inline PEM CA bundle for `mqtts`, overrides system trust when verifying |
 | `cert_pem` | string | nil | Inline PEM client certificate chain for mutual TLS |
 | `key_pem` | string | nil | Inline PEM client private key, required with `cert_pem` |
 | `reconnect` | boolean | true | Reconnect after unexpected drop once connected |
@@ -195,7 +195,7 @@ client:close()
 
 - `max_packet_bytes` defaults to 1 MiB, and a larger declared remaining length fails with `protocol_error` before buffering.
 - Publish topics reject wildcards, and subscription filters enforce `+` and `#` placement.
-- TLS verification defaults to true, and `verify_tls = false` disables chain and hostname verification.
+- TLS verification defaults to true using `ca_pem` when provided or the system trust store including Windows ROOT and CA stores otherwise, and `verify_tls = false` disables chain and hostname verification.
 - MQTT 3.1.1 remaining length is limited to four bytes and the protocol maximum before the local cap.
 - Client certificate, CA bundle, and mutual TLS options work with `mqtts`.
 

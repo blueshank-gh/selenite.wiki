@@ -57,7 +57,7 @@ See [Runtime](Runtime) for the pump, stats, error shape, and handle rules.
 | `selenite.codecs` | JSON, XML, hex, base64 | Implemented |
 | `selenite.rpc` | JSON-RPC 2.0 over HTTP | Implemented |
 | `selenite.mq` | MQTT 3.1.1 client, QoS 0/1/2, reconnect | Implemented |
-| `selenite.nats` | NATS core plus a JetStream/KV subset | Implemented |
+| `selenite.nats` | NATS core plus JetStream/KV/object store subsets | Implemented |
 | `selenite.sodium` | libsodium wrappers | Implemented, default on |
 | `selenite.util` | Clock, sleep, await, UUID, URL, address resolve | Implemented |
 | `selenite.rtc` | WebRTC data channels | Implemented, default on |

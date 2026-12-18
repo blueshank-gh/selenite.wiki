@@ -40,6 +40,9 @@ local server = selenite.rpc.serve({ host = "127.0.0.1", port = 9000 })
 - `io_workers = "auto"` resolves from the runtime CPU budget and is capped by the runtime `io_threads`.
 - An integer above the runtime `io_threads` returns `nil, "io_workers_unavailable"`.
 - Invalid values return `nil, "invalid_argument"`.
+- Calls on the same fixed host and port in the same runtime return the existing server userdata instead of attempting a second bind.
+  - `port = 0` creates a distinct server on each call.
+  - Closing the server or collecting its userdata releases the endpoint for reuse.
 - Setting `tls`, `cert_pem`, or `key_pem` enables HTTPS, which requires both PEM values and TLS support.
 - `handler_timeout_ms` cancels the active task, returns `504` before a response starts and closes after, and an RPC client reports `code = "rpc_error"`, `cause = "http_error"`, and `message = "http status 504"`.
 

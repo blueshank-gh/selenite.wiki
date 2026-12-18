@@ -1,11 +1,64 @@
 # Runtime
 
-`selenite.runtime` pumps the event queue for the Lua state.
+`selenite.runtime` schedules events and tasks and delivers callback errors for the Lua state.
 
-Call it periodically on the thread that owns the Lua state, outside a network callback:
+Call the pump on the thread that owns the Lua state, outside a network callback:
 
 ```text
+selenite.runtime.poll([options]) -> stats
+selenite.runtime.errors() -> errors
 selenite.runtime([options]) -> stats, errors
+selenite.runtime.wait([timeout]) -> boolean
+```
+
+## Pump model
+
+`selenite.runtime.poll` owns scheduling and `selenite.runtime.errors` owns error delivery.\
+`selenite.runtime([options])` remains the compatibility combined pump and runs poll followed by errors.\
+Use `runtime()` for simple loops, or call `poll()` and `errors()` separately when a host wants to control when callback errors are reported.\
+`on_error` receives errors only when `runtime()` or `errors()` drains them, not when `poll()` runs.\
+`wait()` wakes for scheduling work or queued errors, so a split host loop calls both halves after it returns true.
+
+```lua
+while selenite.runtime.wait(1.0) do
+    selenite.runtime.poll()
+    selenite.runtime.errors()
+end
+```
+
+## poll
+
+`selenite.runtime.poll` drains events and resumes ready tasks without consuming the error queue or invoking `on_error`.\
+It accepts the same per-call options as `selenite.runtime()`, returns a stats table with `drained` and `handles`, and leaves callback errors queued for `errors()` or `runtime()`.\
+Inside a callback it returns `nil, "reentrant"`.
+
+## errors
+
+`selenite.runtime.errors` drains the error queue and returns a 1-based array of callback errors without draining events or resuming tasks.\
+When `on_error` is installed, each drained error is passed to the handler and remains in the returned batch.\
+Errors thrown by the handler are queued with source `on_error` for the next drain.\
+Inside a callback it returns `nil, "reentrant"`.
+
+## wait
+
+`selenite.runtime.wait` blocks the owner thread until scheduling work or a queued error is pending, the timeout expires, or shutdown begins.\
+It does not dispatch callbacks or drain work, so call `poll()`, `errors()`, or `runtime()` after it returns true.\
+The optional timeout is in seconds and must be non-negative.\
+It returns false on timeout or shutdown, and returns `nil, "invalid_argument"` for a bad timeout or `nil, "reentrant"` inside a callback.
+
+```lua
+while selenite.runtime.wait(1.0) do
+    selenite.runtime()
+end
+```
+
+A split host loop can drain scheduling and errors independently:
+
+```lua
+while selenite.runtime.wait(1.0) do
+    selenite.runtime.poll()
+    selenite.runtime.errors()
+end
 ```
 
 ## Options
@@ -27,8 +80,10 @@ selenite.runtime.configure(options) -> stats | nil, code, message
 | --- | --- | --- | --- |
 | `capacity` | integer | 4096 | Mailbox capacity, 1 to 1048576 |
 | `overflow` | string | `"drop"` | Overflow mode, `"drop"` or `"error"` |
-| `max_events` | integer | 512 | Default maximum events drained by `selenite.runtime()` |
-| `max_tasks` | integer | 128 | Default maximum ready handler tasks resumed by `selenite.runtime()` |
+| `max_events` | integer | 512 | Default maximum events drained by `runtime()` or `poll()` |
+| `max_tasks` | integer | 128 | Default maximum ready handler tasks resumed by `runtime()` or `poll()` |
+| `max_errors` | integer | 256 | Maximum queued callback errors, 1 to 65536 |
+| `max_error_bytes` | integer | 1048576 | Maximum queued error source and message bytes, 1 to 67108864 |
 | `io_threads` | string or integer | 1 | I/O worker count, `"auto"` or an integer from 1 to 64 |
 | `cpu_threads` | string or integer | `"off"` | CPU pool worker count, `"off"`, `"auto"`, or an integer from 1 to 8 |
 | `cpu_force` | boolean | `false` | Allow explicit `cpu_threads` above the CPU budget |
@@ -48,7 +103,7 @@ selenite.runtime.configure(options) -> stats | nil, code, message
   - These changes return `nil, "busy", message` otherwise.
 - The returned table matches `selenite.runtime.stats()`.
 - `max_events` and `max_tasks` set the persistent pump defaults.
-  - Passing the same fields directly to `selenite.runtime(options)` overrides them for that call only.
+  - Passing the same fields directly to `runtime(options)` or `poll(options)` overrides them for that call only.
   - Omitting the fields keeps the previously configured values.
 - Invalid values return `nil, "invalid_argument", message`.
 
@@ -56,18 +111,22 @@ selenite.runtime.configure(options) -> stats | nil, code, message
 
 ```text
 selenite.runtime.stats() -> stats
+selenite.runtime.poll([options]) -> stats
 selenite.runtime([options]) -> stats, errors
 ```
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `drained` | integer | Events dispatched in this `selenite.runtime` call, present only on that return |
+| `drained` | integer | Events dispatched in this `runtime()` or `poll()` call, present only on pump returns |
 | `queued` | integer | Ordinary events still waiting after this call |
 | `completions` | integer | Completion events still waiting after this call |
 | `capacity` | integer | Effective mailbox capacity |
 | `max_events` | integer | Configured default maximum events drained per `selenite.runtime()` call |
 | `max_tasks` | integer | Configured default maximum ready handler tasks resumed per `selenite.runtime()` call |
-| `handles` | integer | Live handles owned by the runtime, present only on the `selenite.runtime` return |
+| `errors_pending` | integer | Callback errors waiting in the runtime error queue |
+| `errors_dropped` | integer | Callback errors dropped because the error queue was full |
+| `errors_total` | integer | Total callback errors reported to the runtime, including dropped errors |
+| `handles` | integer | Live handles owned by the runtime, present only on `runtime()` and `poll()` returns |
 | `dropped` | integer | Events dropped because the queue was full |
 | `overflow` | string | Active overflow mode, `"drop"` or `"error"` |
 | `last_error` | string or nil | `"queue_full"` after a full-queue error under `"error"` overflow |
@@ -97,10 +156,11 @@ end
 
 ## Rules
 
-- Callbacks run only on the owner thread inside `selenite.runtime()`.
+- Callbacks run only on the owner thread inside `runtime()`, `poll()`, `errors()`, or an await pump.
 - No asynchronous method calls a Lua callback before it returns.
-- Do not call `selenite.runtime` from inside a runtime callback.
-  - It returns `nil, "reentrant"`.
+- Do not call `selenite.runtime`, `selenite.runtime.poll`, or `selenite.runtime.errors` from inside a runtime callback.
+  - Each returns `nil, "reentrant"`.
+- `poll()` leaves callback errors queued, so call `errors()` or `runtime()` to deliver them.
 - `selenite.util.await` returns `nil, "reentrant"` when called inside the runtime.
   - Inside an HTTP handler or promise task, use `:await()` on the handle instead.
 - HTTP handlers and promise executors run as tasks.
@@ -108,7 +168,7 @@ end
 - Handler and middleware errors become a `500` response while the response is still open and are reported through the runtime error queue.
 - Handler timeouts, client disconnects, and server shutdown cancel the handler task.
 - Events are bounded.
-  - If the owner stops calling `selenite.runtime()`, ordinary events can be dropped and are reported through `stats.dropped` on the next call.
+  - If the owner stops calling `runtime()` or `poll()`, ordinary events can be dropped and are reported through `stats.dropped` on the next pump call.
 
 ## Handles
 
@@ -138,7 +198,7 @@ err = {
 Some modules add fields such as `module`, `handle`, `mqtt_code`, `data`, and `cause`.
 
 A Lua error raised inside a callback does not unwind into the host.\
-It is written to stderr and queued for the next `selenite.runtime()` second return value:
+It is written to stderr when accepted and queued for the next `runtime()` second return value or `errors()` result:
 
 ```text
 err = {
@@ -147,7 +207,8 @@ err = {
 }
 ```
 
-Use `selenite.runtime.on_error(fn)` to receive each error as it is drained instead of looping over the return value.\
+Use `selenite.runtime.on_error(fn)` to receive each error as `runtime()`, `errors()`, or an await pump drains it instead of looping over the return value.\
+`poll()` never invokes the handler because it does not drain errors.\
 Passing `nil` clears the handler.
 
 ```text
@@ -164,8 +225,14 @@ hook.Add("Think", "Selenite.Pump", function()
 end)
 ```
 
-Both forms describe the same errors, and the queue is cleared by the `runtime()` call that returns them.\
-Runtime error sources include `http handler`, `http middleware`, `http session`, `ws handshake`, and `promise`.
+`runtime()` and `errors()` describe the same errors, and each call clears the queue it drains.\
+When `on_error` is installed, the handler receives each drained error and the same batch is still returned to the caller.\
+Runtime error sources include `http handler`, `http middleware`, `http session`, `ws handshake`, `on_error`, and `promise`.\
+The error queue keeps the oldest queued entries and drops the newest when `max_errors` or `max_error_bytes` is reached.\
+Messages are truncated at 16384 bytes before queuing, and `stderr` logging stops for dropped entries.\
+Errors thrown by the `on_error` handler are reported with source `on_error` without stopping the remaining batch.\
+Clearing or replacing `on_error` mid-batch stops handler delivery, keeps the returned batch from `runtime()`, and requeues remaining errors for await pumps.\
+Pending errors are cleared during runtime shutdown.
 
 Shared codes:
 

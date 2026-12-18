@@ -23,7 +23,7 @@ selenite.ws.connect(url [, options]) -> socket
 | `send_queue_capacity` | integer | 256 | Outbound frame queue capacity before `queue_full` |
 | `verify_tls` | boolean | true | Verify peer certificate and host name for `wss` |
 | `server_name` | string | URL host | SNI and certificate host name override for `wss` |
-| `ca_pem` | string | nil | Inline PEM CA bundle for `wss` |
+| `ca_pem` | string | nil | Inline PEM CA bundle for `wss`, overrides system trust when verifying |
 | `cert_pem` | string | nil | Inline PEM client certificate chain for `wss` |
 | `key_pem` | string | nil | Inline PEM client private key for `wss` |
 | `on_open` | function | nil | Called with `(self)` after the handshake |
@@ -34,7 +34,7 @@ selenite.ws.connect(url [, options]) -> socket
 ### Client notes
 
 - `subprotocols` is ordered, the server selects one offered value, and the client rejects a selection never offered.
-- `wss` with `verify_tls = true` verifies certificate chain and host name, and `cert_pem` and `key_pem` supply a client certificate and key.
+- `wss` with `verify_tls = true` verifies certificate chain and host name using `ca_pem` when provided or the system trust store including Windows ROOT and CA stores otherwise, and `cert_pem` and `key_pem` supply a client certificate and key.
 - Client TLS material uses inline PEM strings, options do not read files, `wss` never downgrades to plaintext, and no TLS returns `nil, "tls_unavailable"` before network work.
 
 ```lua
@@ -89,6 +89,9 @@ local server = selenite.ws.listen({ host = "127.0.0.1", port = 8090 })
 - `io_workers = "auto"` resolves from the runtime CPU budget and is capped by the runtime `io_threads`.
 - An integer above the runtime `io_threads` returns `nil, "io_workers_unavailable"`.
 - Invalid values return `nil, "invalid_argument"`.
+- Calls on the same fixed host and port in the same runtime return the existing server userdata instead of attempting a second bind.
+  - `port = 0` creates a distinct server on each call.
+  - Closing the server or collecting its userdata releases the endpoint for reuse.
 
 #### Server listener TLS
 

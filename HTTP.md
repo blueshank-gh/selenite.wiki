@@ -219,6 +219,10 @@ local server = selenite.http.serve({ host = "127.0.0.1", port = 8080 })
 - `io_workers = "auto"` resolves from the runtime CPU budget and is capped by the runtime `io_threads`.
 - An integer above the runtime `io_threads` returns `nil, "io_workers_unavailable"`.
 - Invalid values return `nil, "invalid_argument"`.
+- Calls on the same fixed host and port in the same runtime return the existing server userdata instead of attempting a second bind.
+  - `port = 0` creates a distinct server on each call.
+  - Closing the server or collecting its userdata releases the endpoint for reuse.
+- Registering the same method and path again replaces the existing route handler.
 
 ### Routes
 
@@ -244,6 +248,7 @@ server:io_workers() -> integer
 - `route("*", path, ...)` matches every method.
 - Routes match the decoded path without query.
   - `:name` captures one segment into `req.params.name`, and trailing `*` captures the rest into `req.params.rest`.
+- Routes are selected by specificity regardless of registration order, static segments beat `:name` segments, which beat trailing `*`, with registration order breaking ties.
 - `CONNECT` and `TRACE` return `405`.
   - Route-level middleware runs before the handler.
   - `close` and `stop` are aliases.

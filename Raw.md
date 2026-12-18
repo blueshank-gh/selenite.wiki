@@ -14,6 +14,9 @@ selenite.raw.udp_bind(host, port [, handlers] [, options]) -> socket
 - `handlers` is a table of callbacks.
 - Each callback can also be registered later with the matching method on the handle.
 - Callbacks run only inside `selenite.runtime()`.
+- Calls to `tcp_listen` or `udp_bind` on the same fixed host and port in the same runtime return the existing handle userdata.
+  - `port = 0` creates a distinct handle on each call.
+  - Closing the handle, garbage collection, or a failed bind releases the endpoint for reuse.
 
 | Callback | Receives | Applies to |
 | --- | --- | --- |
@@ -67,9 +70,14 @@ local client = selenite.raw.tcp_connect("127.0.0.1", 9000, {
 | `tls` | boolean | false | Use TLS for this connection |
 | `server_name` | string | host | SNI and certificate host name |
 | `verify_tls` | boolean | true | Verify the peer certificate |
+| `ca_pem` | string | nil | Inline PEM CA bundle, overrides system trust when verifying |
+| `cert_pem` | string | nil | Inline PEM client certificate chain for mutual TLS |
+| `key_pem` | string | nil | Inline PEM client private key, required with `cert_pem` |
 
 - `options.tls = true` requires a build with TLS.
 - Without it, `tcp_connect` returns `nil, "tls_unavailable"`.
+- `ca_pem`, `cert_pem`, and `key_pem` require `tls = true`, and a certificate without a key or a key without a certificate returns `nil, "tls_config"`.
+- When `verify_tls = true` without `ca_pem`, verification uses the system trust store including the Windows ROOT and CA stores.
 
 ### TCP client methods
 
