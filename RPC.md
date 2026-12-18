@@ -84,7 +84,8 @@ server:is_running() -> boolean
 server:io_workers() -> integer
 ```
 
-`method` registers or replaces a handler and returns the server, `close` and `stop` are aliases, and `io_workers()` returns the effective worker count.
+`method` registers or replaces a handler and returns the server, `close` and `stop` are aliases, and `io_workers()` returns the effective worker count.\
+Passing `nil` or `false` as the handler in `method(name, nil | false)` removes the method, and later calls return `-32601` method not found.
 
 ### Example
 
@@ -159,6 +160,7 @@ call:id() -> integer
 
 - `await()` yields the current coroutine until the call settles, and is driven with `selenite.util.await`.
 - `on_response(fn)` receives the decoded JSON result and `on_error(fn)` receives the error table.
+- Passing `nil` or `false` to `on_response` or `on_error` clears that callback.
 - `cancel()` and `close()` are aliases, and settled calls close automatically, so `cancel()` after `await()` returns `false` and only aborts early.
 
 ### Batch

@@ -66,6 +66,7 @@ pc:on_data_channel(fn) -> pc
 - `local_description` and `remote_description` return current SDP, and an optional type must match or the call returns `nil, "rtc_error"`.
 - `close` is idempotent, closes data channels, and `state()` returns `"closed"` once close is requested.
 - Calls on a closed handle return `nil, "closed"`, except `close`, `is_closed`, and `state`.
+- Passing `nil` or `false` to a peer `on_*` method clears that callback.
 
 ## Data channels
 
@@ -88,6 +89,7 @@ dc:on_error(fn) -> dc
 - `send` accepts a Lua string and sends a binary SCTP message, with binary-safe Lua strings.
 - A payload larger than `INT_MAX` bytes returns `nil, "invalid_argument"`.
 - `on_message` is called with `(dc, message)`.
+- Passing `nil` or `false` to a channel `on_*` method clears that callback.
 
 ### Data channel options
 

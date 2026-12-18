@@ -107,6 +107,7 @@ request:id() -> integer
 ```
 
 - `on_response` and `on_error` register or replace a callback and return the request.
+- Passing `nil` or `false` to `on_response` or `on_error` clears that callback.
 - `await()` yields the current coroutine until completion and returns the response or `nil, err`.
 - `close()` and `cancel()` cancel an in-flight transfer, release callbacks, and return `true`, or `false` if already closed.
 - Settled requests close automatically, so `close()` after `await()` or the callback returns `false`.
@@ -223,6 +224,9 @@ local server = selenite.http.serve({ host = "127.0.0.1", port = 8080 })
   - `port = 0` creates a distinct server on each call.
   - Closing the server or collecting its userdata releases the endpoint for reuse.
 - Registering the same method and path again replaces the existing route handler.
+- Passing `nil` or `false` as the final route handler removes the exact `method` and `path` route.
+  - Route removal does not accept middleware arguments.
+  - Removing a route affects later requests, while in-flight requests keep their copied callbacks.
 
 ### Routes
 
@@ -325,8 +329,9 @@ router:options(path [, middleware ...], handler) -> router
   - `router:use([prefix,] fn)` matches prefixes relative to the router root.
   - Mount route-level middleware runs before router middleware, which runs before route-level middleware and the handler.
   - Router error middleware applies only to mounted routes from that router.
+- Passing `nil` or `false` to a router route helper removes that route from the router for future mounts.
 - Mounting copies the router routes and middleware.
-  - Adding routes or middleware to the router later does not change existing mounts.
+  - Adding or removing routes or middleware on the router later does not change existing mounts.
   - The same router can be mounted on multiple servers and prefixes.
 - Routers mount only on servers.
   - Mounting a router inside another router is not supported.
@@ -644,6 +649,7 @@ server:ws("/socket", {
 ```
 
 - Handlers are `on_handshake`, `on_open`, `on_message`, `on_close`, and `on_error`.
+- Registering the same path again replaces the existing upgrade route, and passing `nil` or `false` as the handler table removes it.
 - The route upgrades the connection and returns a socket with the same methods as `selenite.ws`.
 - Invalid upgrades return `400` or `426`.
 - See [WebSocket](WebSocket) for handshake authorization.

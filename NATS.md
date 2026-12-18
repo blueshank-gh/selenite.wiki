@@ -125,6 +125,7 @@ request:id() -> integer
 
 - `request` options are `timeout_ms` (default 5000), and `request` creates an inbox, subscribes with auto-unsubscribe after one message, and publishes to the target with the inbox as reply subject.
 - Inbox tokens come from a CSPRNG, the response table matches a message table, and `await()` uses the yield-thunk pattern driven by `selenite.util.await`.
+- Passing `nil` or `false` to `on_response` or `on_error` clears that callback.
 
 ```lua
 local response, err = selenite.util.await(function()
@@ -145,6 +146,7 @@ flush:id() -> integer
 ```
 
 - `flush` sends `PING` and completes on `PONG`, with `on_response` and `on_error` options, and `flush:await()` returns `true` or `nil, err`.
+- Passing `nil` or `false` to `on_response` or `on_error` clears that callback.
 
 ## JetStream
 

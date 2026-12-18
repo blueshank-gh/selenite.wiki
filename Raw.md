@@ -13,6 +13,7 @@ selenite.raw.udp_bind(host, port [, handlers] [, options]) -> socket
 
 - `handlers` is a table of callbacks.
 - Each callback can also be registered later with the matching method on the handle.
+- Passing `nil` or `false` to a callback method replaces the callback with none.
 - Callbacks run only inside `selenite.runtime()`.
 - Calls to `tcp_listen` or `udp_bind` on the same fixed host and port in the same runtime return the existing handle userdata.
   - `port = 0` creates a distinct handle on each call.

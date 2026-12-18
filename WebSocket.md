@@ -164,6 +164,7 @@ socket:id() -> integer
 ```
 
 - Handler methods register or replace one callback and return the socket.
+- Passing `nil` or `false` to a handler method clears that callback.
 - `send` sends text by default, `{ binary = true }` selects binary, and `send_binary` sends binary directly.
 - `send` returns `nil, "queue_full"` at outbound queue capacity and `nil, "closed"` on a closed socket.
 - `on_message` receives `(self, data, binary)` with `binary` true for binary frames, and binary-safe Lua strings work on client and server sockets.
@@ -189,6 +190,7 @@ server:ws("/socket", {
 ```
 
 The upgrade route returns a socket with the same methods as a client socket.\
+Registering the same path again replaces the existing upgrade route, and passing `nil` or `false` as the handler table with `server:ws(path, nil | false)` removes it.\
 A normal HTTP handler cannot upgrade in place, register the path with `server:ws` instead.
 
 ### Handshake authorization

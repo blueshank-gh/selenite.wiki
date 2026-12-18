@@ -220,7 +220,7 @@ err = {
 Use `selenite.runtime.on_error(fn)` to receive each error as `runtime()`, `errors()`, or an await pump drains it instead of looping over the return value.
 
 - `poll()` never invokes the handler because it does not drain errors.
-- Passing `nil` clears the handler.
+- Passing `nil` or `false` clears the handler.
 
 ```text
 selenite.runtime.on_error([fn]) -> boolean
