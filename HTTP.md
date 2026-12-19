@@ -268,9 +268,12 @@ server:io_workers() -> integer
 
 - `route("*", path, ...)` matches every method.
 - Routes match the decoded path without query.
-  - `:name` captures one segment into `req.params.name`, trailing `*` captures the rest into `req.params.rest`, `:name?` makes a segment optional, and trailing `/?` makes one trailing slash optional.
+  - `:name` captures one segment into `req.params.name`, and trailing `*` captures the rest into `req.params.rest`.
+  - `{...}` marks an optional group that may be omitted as a unit, groups may nest, and `{/}` makes one trailing slash optional.
+  - `:name?` and trailing `/?` are shorthand for `{/:name}` and `{/}`.
   - Absent optional parameters are omitted from `req.params`.
-- Routes are selected by specificity regardless of registration order, static segments beat `:name` segments, which beat `:name?` segments, which beat trailing `*`, with registration order breaking ties.
+  - Unbalanced braces fall back to literal path text.
+- Routes are selected by specificity regardless of registration order, static segments beat `:name` segments, which beat trailing `*`, and optional group segments rank below their required equivalents, with registration order breaking ties.
 - `CONNECT` and `TRACE` return `405`.
   - Route-level middleware runs before the handler.
   - `close` and `stop` are aliases.
@@ -278,7 +281,7 @@ server:io_workers() -> integer
 
 ```lua
 local server = selenite.http.serve("127.0.0.1", 8080)
-server:get("/profile/:name/:tab?/?", function(req, res)
+server:get("/profile/:name{/:tab}{/}", function(req, res)
     local tab = req.params.tab or ""
     res:send(req.params.name .. ":" .. tab)
 end)
