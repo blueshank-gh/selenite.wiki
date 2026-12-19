@@ -246,6 +246,7 @@ local server = selenite.http.serve({ host = "127.0.0.1", port = 8080 })
 
 ```text
 server:route(method, path [, middleware ...], handler) -> server
+server:connections() -> table
 server:get(path [, middleware ...], handler) -> server
 server:post(path [, middleware ...], handler) -> server
 server:put(path [, middleware ...], handler) -> server
@@ -272,6 +273,7 @@ server:io_workers() -> integer
 - `CONNECT` and `TRACE` return `405`.
   - Route-level middleware runs before the handler.
   - `close` and `stop` are aliases.
+- `connections()` returns a new array of active WebSocket sockets created by `server:ws` routes, and ordinary HTTP connections are not exposed as Lua handles.
 
 ### Live configuration
 

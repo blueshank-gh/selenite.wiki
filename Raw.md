@@ -89,13 +89,14 @@ socket:on_close(fn) -> socket
 socket:on_error(fn) -> socket
 socket:send(data) -> boolean, code
 socket:close() -> boolean
+socket:id() -> integer
 ```
 
 - `send` queues the write and returns `true`, or `nil, code` when the handle is closed or not a TCP socket.
   - Asynchronous failures arrive through `on_error`.
 - `close` is idempotent and returns `false` on an already closed handle.
 - A closed handle never receives further callbacks.
-- Raw handles do not expose an `id()` method.
+- `id()` returns the runtime-unique handle identifier.
 
 ## TCP listener
 
@@ -131,8 +132,13 @@ local listener = selenite.raw.tcp_listen("127.0.0.1", 9000, {
 listener:on_accept(fn) -> listener
 listener:on_close(fn) -> listener
 listener:on_error(fn) -> listener
+listener:connections() -> table
 listener:close() -> boolean
+listener:id() -> integer
 ```
+
+- `connections()` returns a new array of active accepted TCP sockets in accept order, and closed sockets are omitted.
+- Calling `connections()` on a handle that is not a TCP listener returns `nil, "not_listener"`.
 
 ## UDP
 
@@ -152,6 +158,7 @@ socket:on_close(fn) -> socket
 socket:on_error(fn) -> socket
 socket:send_to(data, host, port) -> boolean, code
 socket:close() -> boolean
+socket:id() -> integer
 ```
 
 - `send_to` queues the datagram and returns `true`, or `nil, code` when the handle is closed or not a UDP socket.

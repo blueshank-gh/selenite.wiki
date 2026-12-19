@@ -103,6 +103,7 @@ local server = selenite.ws.listen({ host = "127.0.0.1", port = 8090 })
 ### Server methods
 
 ```text
+server:connections() -> table
 server:close() -> boolean
 server:stop() -> boolean
 server:port() -> integer
@@ -112,6 +113,8 @@ server:is_running() -> boolean
 server:io_workers() -> integer
 ```
 
+- `connections()` returns a new array of active server sockets in accept order.\
+  Each entry has the same methods as a server socket, including `id()`, and closed sockets are omitted.
 - `close` and `stop` are aliases that stop the server, close active server sockets and upgraded HTTP WebSocket sockets, cancel pending handshakes, and release callbacks.
 
 ### Example
@@ -169,6 +172,7 @@ socket:id() -> integer
 - `send` returns `nil, "queue_full"` at outbound queue capacity and `nil, "closed"` on a closed socket.
 - `on_message` receives `(self, data, binary)` with `binary` true for binary frames, and binary-safe Lua strings work on client and server sockets.
 - `is_open()` and `is_closed()` report transport state, and `protocol()` returns the negotiated subprotocol or an empty string.
+- `id()` returns the runtime-unique socket identifier used by `server:connections()` entries.
 - `on_error` receives protocol errors with `code = "protocol_error"` before the close frame.
 - Closed sockets receive no further callbacks.
 - A user `close` marks the handle closed without `on_close`, while peer or server close fires `on_close` once.
@@ -190,6 +194,7 @@ server:ws("/socket", {
 ```
 
 The upgrade route returns a socket with the same methods as a client socket.\
+`server:connections()` on the HTTP server returns the active WebSocket sockets created by `server:ws` routes.\
 Registering the same path again replaces the existing upgrade route, and passing `nil` or `false` as the handler table with `server:ws(path, nil | false)` removes it.\
 A normal HTTP handler cannot upgrade in place, register the path with `server:ws` instead.
 
