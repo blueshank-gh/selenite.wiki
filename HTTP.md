@@ -268,12 +268,21 @@ server:io_workers() -> integer
 
 - `route("*", path, ...)` matches every method.
 - Routes match the decoded path without query.
-  - `:name` captures one segment into `req.params.name`, and trailing `*` captures the rest into `req.params.rest`.
-- Routes are selected by specificity regardless of registration order, static segments beat `:name` segments, which beat trailing `*`, with registration order breaking ties.
+  - `:name` captures one segment into `req.params.name`, trailing `*` captures the rest into `req.params.rest`, `:name?` makes a segment optional, and trailing `/?` makes one trailing slash optional.
+  - Absent optional parameters are omitted from `req.params`.
+- Routes are selected by specificity regardless of registration order, static segments beat `:name` segments, which beat `:name?` segments, which beat trailing `*`, with registration order breaking ties.
 - `CONNECT` and `TRACE` return `405`.
   - Route-level middleware runs before the handler.
   - `close` and `stop` are aliases.
 - `connections()` returns a new array of active WebSocket sockets created by `server:ws` routes, and ordinary HTTP connections are not exposed as Lua handles.
+
+```lua
+local server = selenite.http.serve("127.0.0.1", 8080)
+server:get("/profile/:name/:tab?/?", function(req, res)
+    local tab = req.params.tab or ""
+    res:send(req.params.name .. ":" .. tab)
+end)
+```
 
 ### Live configuration
 
