@@ -4,10 +4,6 @@
 TLS is selected from the URL scheme: `http` is plaintext, `https` requires a build with TLS.\
 HTTP/2 over TLS is available when built with nghttp2.
 
-```lua
-local selenite = require("selenite")
-```
-
 ## Client
 
 ```text
