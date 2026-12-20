@@ -56,7 +56,7 @@ fn(params [, ctx]) -> result | nil, err
 - A normal return becomes the JSON-RPC `result`, and `nil, err` becomes an error.
   - A string `err` is the message, and a table uses `code`, `message`, and `data`.
 - A raised error becomes `-32603` with message `internal error`, and an unencodable result becomes `-32603` with a generic message, with error text in `data` only when `expose_errors = true`.
-- Handlers run as runtime coroutine tasks on the owner thread and may call `:await()` on outbound HTTP, RPC, MQTT, NATS, promises, and other awaitable handles.
+- Handlers run as runtime coroutine tasks on the owner thread and may call `:await()` on outbound HTTP, RPC, MQTT, NATS, Redis, promises, and other awaitable handles.
   - A synchronous handler that never yields works unchanged.
 - Notification handlers run as tasks, and the HTTP response settles after the task finishes.
 - Client disconnect, handler timeout, and server shutdown cancel the active task and release request data.

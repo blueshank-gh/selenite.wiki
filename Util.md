@@ -207,5 +207,5 @@ Promise executor and callback errors use runtime error source `promise`.
 ## See also
 
 - [Runtime](Runtime) for the pump contract.
-- [HTTP](HTTP), [RPC](RPC), and [NATS](NATS) for awaitable handles.
+- [HTTP](HTTP), [RPC](RPC), [NATS](NATS), and [Redis](Redis) for awaitable handles.
 - [Codecs](Codecs) for JSON, XML, hex, and base64.

@@ -121,7 +121,7 @@ local selenite = require("selenite")
 TLS is chosen at runtime from the URL scheme:
 
 - `http` and `ws` stay plaintext.
-- `https` and `wss` require TLS, and so do raw TCP with `options.tls = true`, `mqtts://`, and `tls://` for NATS.
+- `https` and `wss` require TLS, and so do raw TCP with `options.tls = true`, `mqtts://`, `tls://` for NATS, and `rediss://` or `valkeys://` for Redis.
 
 `SELENITE_ENABLE_TLS` defaults to `ON`:
 

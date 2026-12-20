@@ -203,7 +203,7 @@ err = {
 }
 ```
 
-Some modules add fields such as `module`, `handle`, `mqtt_code`, `data`, and `cause`.
+Some modules add fields such as `module`, `handle`, `mqtt_code`, `redis_code`, `data`, and `cause`.
 
 A Lua error raised inside a callback does not unwind into the host.
 

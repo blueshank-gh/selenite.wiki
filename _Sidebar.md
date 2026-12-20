@@ -12,6 +12,7 @@
 - [RPC](RPC)
 - [MQ (MQTT)](MQ)
 - [NATS](NATS)
+- [Redis](Redis)
 - [RTC](RTC)
 - [Sodium](Sodium)
 - [Codecs](Codecs)
