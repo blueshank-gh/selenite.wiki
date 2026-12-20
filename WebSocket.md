@@ -22,20 +22,37 @@ selenite.ws.connect(url [, options]) -> socket
 | `max_message` | integer | 0 | Reject larger messages when positive, `0` uses the 64 MiB cap |
 | `send_queue_capacity` | integer | 256 | Outbound frame queue capacity before `queue_full` |
 | `verify_tls` | boolean | true | Verify peer certificate and host name for `wss` |
+| `compression` | boolean | false | Negotiate `permessage-deflate` when zlib is built |
+| `compression_min_bytes` | integer | 256 | Minimum outbound message size for compression, `0` compresses all, negative uses the default |
+| `heartbeat_interval_ms` | integer | 0 | Ping interval, `0` disables heartbeat checks |
+| `heartbeat_timeout_ms` | integer | 10000 | Pong wait before `heartbeat_timeout` |
+| `reconnect` | boolean | false | Reconnect after an unexpected drop once connected |
+| `reconnect_delay_ms` | integer | 250 | Exponential backoff base delay |
+| `max_reconnect_attempts` | integer | 0 | Attempt limit, `0` means no limit |
+| `reconnect_jitter_ms` | integer | 0 | Random jitter per reconnect delay |
 | `server_name` | string | URL host | SNI and certificate host name override for `wss` |
 | `ca_pem` | string | nil | Inline PEM CA bundle for `wss`, overrides system trust when verifying |
 | `cert_pem` | string | nil | Inline PEM client certificate chain for `wss` |
 | `key_pem` | string | nil | Inline PEM client private key for `wss` |
-| `on_open` | function | nil | Called with `(self)` after the handshake |
+| `on_open` | function | nil | Called with `(self)` after the initial handshake |
 | `on_message` | function | nil | Called with `(self, data, binary)` |
-| `on_close` | function | nil | Called with `(self)` when peer or server closes |
+| `on_disconnect` | function | nil | Called with `(self)` when an unexpected drop schedules a reconnect |
+| `on_reconnect` | function | nil | Called with `(self)` after a reconnect handshake |
+| `on_close` | function | nil | Called with `(self)` on the final close |
 | `on_error` | function | nil | Called with `(self, err)` |
 
 ### Client notes
 
-- `subprotocols` is ordered, the server selects one offered value, and the client rejects a selection never offered.
-- `wss` with `verify_tls = true` verifies certificate chain and host name using `ca_pem` when provided or the system trust store including Windows ROOT and CA stores otherwise, and `cert_pem` and `key_pem` supply a client certificate and key.
-- Client TLS material uses inline PEM strings, options do not read files, `wss` never downgrades to plaintext, and no TLS returns `nil, "tls_unavailable"` before network work.
+- `subprotocols` is ordered. The client rejects a selection that was never offered.
+- `wss` with `verify_tls = true` verifies the certificate chain and host name.
+  - `ca_pem` overrides the system trust store, and `cert_pem` and `key_pem` supply a client certificate.
+  - TLS options accept inline PEM strings only, `wss` never downgrades to plaintext, and builds without TLS return `nil, "tls_unavailable"`.
+- `compression = true` offers `permessage-deflate` and falls back to uncompressed when unavailable or rejected.
+- `compression_min_bytes` affects outbound messages only. Incoming decompressed messages still obey `max_message`.
+- `heartbeat_interval_ms` sends pings and closes with `heartbeat_timeout` when no pong arrives within `heartbeat_timeout_ms`.
+- `reconnect` starts after the first successful connection, and initial connect failures do not retry.
+- Reconnect retries `connect_error`, `connection_closed`, `timeout`, `io_error`, and `heartbeat_timeout`.
+- Exhausted attempts deliver `reconnect_exhausted` through `on_error` before `on_close`.
 
 ```lua
 local socket = selenite.ws.connect("ws://127.0.0.1:8090/echo", {
@@ -81,6 +98,8 @@ local server = selenite.ws.listen({ host = "127.0.0.1", port = 8090 })
 | `subprotocols` | table | empty | Supported subprotocols, selected from the client offer |
 | `max_body_bytes` | integer | 8388608 | Cap on initial HTTP payload and message size, `0` uses the 64 MiB default |
 | `send_queue_capacity` | integer | 256 | Outbound frame queue capacity per connection |
+| `compression` | boolean | false | Negotiate `permessage-deflate` when zlib is built |
+| `compression_min_bytes` | integer | 256 | Minimum outbound message size for compression, `0` compresses all, negative uses the default |
 | `tls` | boolean | false | Listener TLS switch, true or `cert_pem`/`key_pem` accepts `wss` |
 | `cert_pem` | string | nil | Inline PEM certificate chain, enables TLS |
 | `key_pem` | string | nil | Inline PEM private key, enables TLS |
@@ -89,6 +108,7 @@ local server = selenite.ws.listen({ host = "127.0.0.1", port = 8090 })
 - `io_workers = "auto"` resolves from the runtime CPU budget and is capped by the runtime `io_threads`.
 - An integer above the runtime `io_threads` returns `nil, "io_workers_unavailable"`.
 - Invalid values return `nil, "invalid_argument"`.
+- `compression = true` selects `permessage-deflate` from client offers with no context takeover on both sides, and clients that do not offer it stay uncompressed.
 - Calls on the same fixed host and port in the same runtime return the existing server userdata instead of attempting a second bind.
   - `port = 0` creates a distinct server on each call.
   - Closing the server or collecting its userdata releases the endpoint for reuse.
@@ -155,6 +175,8 @@ server:close()
 ```text
 socket:on_open(fn) -> socket
 socket:on_message(fn) -> socket
+socket:on_disconnect(fn) -> socket
+socket:on_reconnect(fn) -> socket
 socket:on_close(fn) -> socket
 socket:on_error(fn) -> socket
 socket:send(data [, options]) -> boolean, err
@@ -163,21 +185,26 @@ socket:close() -> boolean
 socket:is_open() -> boolean
 socket:is_closed() -> boolean
 socket:protocol() -> string
+socket:compression() -> string
 socket:id() -> integer
 ```
 
 - Handler methods register or replace one callback and return the socket.
 - Passing `nil` or `false` to a handler method clears that callback.
+- `on_disconnect` and `on_reconnect` are client callbacks used with `reconnect`.
 - `send` sends text by default, `{ binary = true }` selects binary, and `send_binary` sends binary directly.
+- With negotiated compression, outbound messages at or above the threshold are deflated when the result is smaller and otherwise sent uncompressed.
 - `send` returns `nil, "queue_full"` at outbound queue capacity and `nil, "closed"` on a closed socket.
 - `on_message` receives `(self, data, binary)` with `binary` true for binary frames, and binary-safe Lua strings work on client and server sockets.
 - `is_open()` and `is_closed()` report transport state, and `protocol()` returns the negotiated subprotocol or an empty string.
+- `compression()` returns `"permessage-deflate"` when negotiated or an empty string otherwise.
 - `id()` returns the runtime-unique socket identifier used by `server:connections()` entries.
-- `on_error` receives protocol errors with `code = "protocol_error"` before the close frame.
+- `on_error` receives protocol errors with `code = "protocol_error"` before the close frame and heartbeat failures with `code = "heartbeat_timeout"`.
 - Closed sockets receive no further callbacks.
-- A user `close` marks the handle closed without `on_close`, while peer or server close fires `on_close` once.
+- A user `close` marks the handle closed without `on_close`, while a peer or server close fires `on_disconnect` when reconnect is scheduled and `on_close` once when it is not.
 - Peer close frames echo the same close code while open, and invalid close payloads close with `1002` or `1007`.
 - The frame codec handles fragmented messages, continuation frames, ping and pong, and 7, 16, and 64 bit payload lengths.
+- A compressed message sets RSV1 on its first data frame only, invalid compressed payloads close with `1002`, and decompressed messages larger than the message cap close with `1009`.
 
 ## HTTP upgrade routes
 
@@ -195,6 +222,7 @@ server:ws("/socket", {
 
 The upgrade route returns a socket with the same methods as a client socket.\
 `server:connections()` on the HTTP server returns the active WebSocket sockets created by `server:ws` routes.\
+The handler table also accepts `compression` and `compression_min_bytes` with the same defaults as `selenite.ws.listen`.\
 Registering the same path again replaces the existing upgrade route, and passing `nil` or `false` as the handler table with `server:ws(path, nil | false)` removes it.\
 A normal HTTP handler cannot upgrade in place, register the path with `server:ws` instead.
 
@@ -230,6 +258,8 @@ server:ws("/socket", {
 - `wss` verifies peer certificate and host name by default.
 - Message size caps at `max_message` on clients and `max_body_bytes` on servers, and oversized messages close with `1009`.
 - Malformed frames, masked server frames, unmasked client frames, and reserved bits close with `1002`.
+  - RSV1 requires negotiated `permessage-deflate` on the first frame of a data message.
+- Compressed messages are bounded by the same message cap after decompression.
 
 ## Threading
 
@@ -245,6 +275,7 @@ server:ws("/socket", {
 - Server message size uses `max_body_bytes`, and `0` uses the 64 MiB cap.
 - On `server:ws`, the message cap follows the current HTTP server `max_body_bytes`.
 - `send_queue_capacity` bounds outbound frames per socket.
+- `compression_min_bytes` affects outbound compression only, and `0` compresses all nonempty eligible messages.
 - Upgrades use `server:ws`, and normal HTTP handlers cannot upgrade in place.
 
 ## Errors
@@ -258,6 +289,8 @@ Errors use the shared error table with `code` and `message`.
 | `queue_full` | Outbound frame queue at capacity |
 | `closed` | Socket is closed |
 | `protocol_error` | Protocol error delivered through `on_error` before the close frame |
+| `heartbeat_timeout` | Heartbeat ping received no pong before `heartbeat_timeout_ms` |
+| `reconnect_exhausted` | Reconnect attempts reached `max_reconnect_attempts` |
 | `reentrant` | `selenite.util.await` called inside `on_handshake` |
 
 ## See also

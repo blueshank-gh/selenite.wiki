@@ -52,7 +52,7 @@ See [Runtime](Runtime) for the pump, stats, error shape, and handle rules.
 | `selenite.runtime` | Owner-thread queue and dispatch | Implemented |
 | `selenite.raw` | Async TCP client, TCP server, and UDP | Implemented |
 | `selenite.http` | Async client, streaming, HTTP/1.1 and HTTP/2 server, routing, middleware, body helpers, compression, sessions | Implemented |
-| `selenite.ws` | WebSocket client and server | Implemented |
+| `selenite.ws` | WebSocket client and server, compression, heartbeat, reconnect | Implemented |
 | `selenite.buffer` | Binary buffers | Implemented |
 | `selenite.codecs` | JSON, XML, hex, base64 | Implemented |
 | `selenite.rpc` | JSON-RPC 2.0 over HTTP | Implemented |

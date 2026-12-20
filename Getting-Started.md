@@ -2,12 +2,12 @@
 
 ## Requirements
 
-- Windows 10 or 11 on x86 or x64, or Linux on x86 or x64.
+- Windows 10 or 11 on x86 or x64, or Linux on x86, x64, ARM, or AArch64.
 - CMake 3.25 or newer.
 - A C++20 compiler: MSVC 2022, GCC 12 or newer, or Clang 15 or newer.
 - A host process that supplies Lua 5.1, 5.2, 5.3, 5.4, 5.5, or LuaJIT 2.1.
 - libcurl for the HTTP and RPC clients, built with HTTP/2 support for HTTP/2 negotiation.
-- OpenSSL for TLS, libsodium for `selenite.sodium`, zlib for HTTP compression, and nghttp2 for the HTTP/2 server are optional dependencies.
+- OpenSSL for TLS, libsodium for `selenite.sodium`, zlib for HTTP and WebSocket compression, and nghttp2 for the HTTP/2 server are optional dependencies.
   - All enable by default where applicable and auto-disable with a warning when not found.
   - HTTP/2 requires TLS plus nghttp2, and auto-disables with a warning when either is unavailable.
   - HTTP/3 requires a QUIC-capable TLS backend such as OpenSSL 3.5.0 or newer, ngtcp2, and nghttp3, and disables by default with `SELENITE_ENABLE_HTTP3=OFF`.
@@ -45,6 +45,24 @@ cmake --preset linux-x86
 cmake --build --preset linux-x86-release --parallel
 ```
 
+Linux AArch64:
+
+```bash
+cmake --preset linux-arm64
+cmake --build --preset linux-arm64-release --parallel
+```
+
+Linux ARM 32-bit:
+
+```bash
+cmake --preset linux-arm
+cmake --build --preset linux-arm-release --parallel
+```
+
+AArch64 Linux builds are tested and packaged in CI under `linux/arm64`.\
+32-bit ARM Linux builds are tested and packaged in CI under `linux/arm`.\
+Cross-compile ARM 32-bit on another Linux host with `-DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/linux-arm.cmake`.
+
 ### Configure presets
 
 | Preset | Host | Architecture | Generator |
@@ -53,6 +71,8 @@ cmake --build --preset linux-x86-release --parallel
 | `windows-x86` | Windows 10 or 11 | x86 | Visual Studio 17 2022, Win32 |
 | `linux-x64` | Linux | x64 | Ninja |
 | `linux-x86` | Linux | x86 | Ninja, -m32 |
+| `linux-arm64` | Linux | AArch64 | Ninja |
+| `linux-arm` | Linux | ARM 32-bit | Ninja |
 
 ### Build presets
 
@@ -64,6 +84,8 @@ cmake --build --preset linux-x86-release --parallel
 | `windows-x86-debug` | Debug | `build/windows-x86/bin/Debug/` |
 | `linux-x64-release` | Release | `build/linux-x64/bin/Release/` |
 | `linux-x86-release` | Release | `build/linux-x86/bin/Release/` |
+| `linux-arm64-release` | Release | `build/linux-arm64/bin/Release/` |
+| `linux-arm-release` | Release | `build/linux-arm/bin/Release/` |
 
 Run the matching configure preset before a build preset.\
 `--parallel` builds with all available cores, and a number such as `--parallel 8` caps the job count on a shared machine:
@@ -85,13 +107,15 @@ selenite_v55_<arch>
 selenite_vjit_<arch>
 ```
 
-Windows uses the `win64` or `win86` suffix and a `.dll`, and Linux uses `linux64` or `linux86` and a `.so`.\
+Windows uses the `win64` or `win86` suffix and a `.dll`, and Linux uses `linux64`, `linux86`, `linuxarm64`, or `linuxarm` and a `.so`.\
 Examples:
 
 ```text
 build/windows-x64/bin/Release/selenite_v55_win64.dll
 build/linux-x64/bin/Release/selenite_v55_linux64.so
 build/linux-x86/bin/Release/selenite_v55_linux86.so
+build/linux-arm64/bin/Release/selenite_v55_linuxarm64.so
+build/linux-arm/bin/Release/selenite_v55_linuxarm.so
 ```
 
 ## Loading the module
@@ -104,7 +128,7 @@ local selenite = require("selenite")
 
 - The artifact name contains the Lua target, so the host must make it resolvable as `selenite` by renaming or copying it, or by adding its directory and name to `package.cpath`.
 - A host that loads the library directly also gets a global `selenite` table.
-- Garry's Mod loads the same module through its `gmod13_open` entry point, where the DLL file name is arbitrary, so a `selenite.dll`-style name is fine.
+- Garry's Mod loads the same module through its `gmod13_open` entry point on x86 and x64 Windows and Linux, where the DLL file name is arbitrary, so a `selenite.dll`-style name is fine.
 
 ## Static dependencies
 
@@ -177,14 +201,14 @@ cmake --build --preset linux-x64-release --parallel
 
 ## Compression
 
-`SELENITE_ENABLE_ZLIB` defaults to `ON` and controls HTTP compression support:
+`SELENITE_ENABLE_ZLIB` defaults to `ON` and controls HTTP and WebSocket compression support:
 
 - Configure searches for `zlib.h` and the `zlib` library, and `SELENITE_ZLIB_ROOT` can point at a prefix such as a vcpkg static triplet root.
 - Missing zlib disables compression support with a warning, and `SELENITE_REQUIRE_ZLIB=ON` makes that a configure error.
 - The module compiles with `SELENITE_ENABLE_ZLIB=1` when zlib is linked and `0` otherwise.
-- The build flag controls request `gzip` and `deflate` decoding and enables response compression.
-  - The server `compression` option defaults to `false` and must be enabled per server.
-  - Without zlib, `compression = true` leaves responses uncompressed and non-identity request encodings return `415`.
+- The build flag controls request `gzip` and `deflate` decoding, response compression, and WebSocket `permessage-deflate`.
+  - The HTTP and WebSocket `compression` options default to `false` and must be enabled per server and per WebSocket connection.
+  - Without zlib, `compression = true` leaves HTTP responses and WebSocket connections uncompressed and non-identity HTTP request encodings return `415`.
 
 Disable it explicitly:
 
@@ -224,7 +248,11 @@ ctest --preset windows-x86-release
 
 ```bash
 ctest --preset linux-x64-release
+ctest --preset linux-arm64-release
 ```
+
+AArch64 Linux builds run the test suite in CI.\
+32-bit ARM Linux builds run the full test suite in CI on AArch64 runners with native 32-bit ARM compatibility.
 
 Set `SELENITE_TEST_LUA` to a Lua shared library so the DynSOL resolution test and the end-to-end scripts have a host runtime:
 
