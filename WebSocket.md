@@ -208,7 +208,7 @@ socket:id() -> integer
 
 ## HTTP upgrade routes
 
-A `selenite.http` server can host WebSocket connections on a path:
+A `selenite.http` server can host WebSocket connections on a path over HTTP/1.1 upgrades and TLS HTTP/2 extended CONNECT:
 
 ```lua
 local server = selenite.http.serve("127.0.0.1", 8080)
@@ -222,9 +222,16 @@ server:ws("/socket", {
 
 The upgrade route returns a socket with the same methods as a client socket.\
 `server:connections()` on the HTTP server returns the active WebSocket sockets created by `server:ws` routes.\
-The handler table also accepts `compression` and `compression_min_bytes` with the same defaults as `selenite.ws.listen`.\
+The handler table also accepts `subprotocols`, `compression`, and `compression_min_bytes` with the same defaults as `selenite.ws.listen`.\
 Registering the same path again replaces the existing upgrade route, and passing `nil` or `false` as the handler table with `server:ws(path, nil | false)` removes it.\
 A normal HTTP handler cannot upgrade in place, register the path with `server:ws` instead.
+
+Over TLS, the HTTP/2 server advertises `SETTINGS_ENABLE_CONNECT_PROTOCOL` and accepts RFC 8441 extended CONNECT on `server:ws` routes.
+
+- Extended CONNECT requires `:method = CONNECT`, `:protocol = websocket`, `:scheme = https`, TLS, and no request body.
+- The upgrade response uses status `200` without `Sec-WebSocket-Accept`, and WebSocket frames travel as HTTP/2 DATA frames on the same stream.
+- `Sec-WebSocket-Protocol`, `compression`, and `compression_min_bytes` work the same as HTTP/1.1 upgrades.
+- h2c extended CONNECT is unsupported, and legacy HTTP/2 Upgrade requests return `400`.
 
 ### Handshake authorization
 
@@ -249,7 +256,8 @@ server:ws("/socket", {
 - `handshake_timeout_ms` (default `5000`, per route) rejects a pending handshake with `408`.
 - `on_handshake` runs as a runtime callback, so `selenite.util.await` returns `nil, "reentrant"` and the callback form is required.
 - `ctx.request.headers` keeps client casing while names are case-insensitive, normalize if a spelling matters.
-- Upgrades validate method, `Upgrade`, `Connection`, `Sec-WebSocket-Version: 13`, and `Sec-WebSocket-Key`, and invalid upgrades return `400` or `426` before the socket opens.
+- HTTP/1.1 upgrades validate method, `Upgrade`, `Connection`, `Sec-WebSocket-Version: 13`, and `Sec-WebSocket-Key`, and invalid upgrades return `400` or `426` before the socket opens.
+- HTTP/2 extended CONNECT validates `CONNECT`, `websocket` protocol, `https` scheme, TLS, and an empty body, and invalid requests return `400` before the socket opens.
 
 ## Security defaults
 

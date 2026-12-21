@@ -74,10 +74,12 @@ local client = selenite.raw.tcp_connect("127.0.0.1", 9000, {
 | `ca_pem` | string | nil | Inline PEM CA bundle, overrides system trust when verifying |
 | `cert_pem` | string | nil | Inline PEM client certificate chain for mutual TLS |
 | `key_pem` | string | nil | Inline PEM client private key, required with `cert_pem` |
+| `alpn_protocols` | table | nil | Ordered ALPN protocol names to offer |
 
 - `options.tls = true` requires a build with TLS.
 - Without it, `tcp_connect` returns `nil, "tls_unavailable"`.
-- `ca_pem`, `cert_pem`, and `key_pem` require `tls = true`, and a certificate without a key or a key without a certificate returns `nil, "tls_config"`.
+- `ca_pem`, `cert_pem`, `key_pem`, and `alpn_protocols` require `tls = true`, and a certificate without a key or a key without a certificate returns `nil, "tls_config"`.
+- Each ALPN protocol name must be nonempty and at most 255 bytes.
 - When `verify_tls = true` without `ca_pem`, verification uses the system trust store including the Windows ROOT and CA stores.
 
 ### TCP client methods

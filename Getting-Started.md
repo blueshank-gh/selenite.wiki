@@ -61,7 +61,8 @@ cmake --build --preset linux-arm-release --parallel
 
 AArch64 Linux builds are tested and packaged in CI under `linux/arm64`.\
 32-bit ARM Linux builds are tested and packaged in CI under `linux/arm`.\
-Cross-compile ARM 32-bit on another Linux host with `-DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/linux-arm.cmake`.
+Cross-compile ARM 32-bit on another Linux host with `-DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/linux-arm.cmake`.\
+When `qemu-arm-static` or `qemu-arm` is on `PATH` and `/usr/arm-linux-gnueabihf` exists, the toolchain uses it as the CTest emulator.
 
 ### Configure presets
 

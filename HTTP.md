@@ -678,7 +678,7 @@ end)
 - Handler timeouts and stream resets cancel only that stream task, while connection errors cancel all stream tasks.
 - `close()` and `stop()` stop accepting and send GOAWAY, draining active streams up to `shutdown_timeout_ms`.
 - HTTP/3 is unavailable in this build, `http3 = true` returns `nil, "http3_unavailable"`, and no `Alt-Svc` header is emitted.
-- 0-RTT, connection migration, server push, and WebSocket over HTTP/2 are unsupported.
+- 0-RTT, connection migration, server push, and h2c extended CONNECT are unsupported.
 
 ### Request framing
 
@@ -703,6 +703,7 @@ server:ws("/socket", {
 - Handlers are `on_handshake`, `on_open`, `on_message`, `on_close`, and `on_error`.
 - Registering the same path again replaces the existing upgrade route, and passing `nil` or `false` as the handler table removes it.
 - The route upgrades the connection and returns a socket with the same methods as `selenite.ws`.
+- HTTP/1.1 upgrades and TLS HTTP/2 extended CONNECT are supported, and legacy HTTP/2 Upgrade requests return `400`.
 - Invalid upgrades return `400` or `426`.
 - The message cap uses the current `max_body_bytes`, and `0` uses the 64 MiB WebSocket fallback.
 - See [WebSocket](WebSocket) for handshake authorization.
