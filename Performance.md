@@ -1,101 +1,153 @@
 # Performance
 
-Combined benchmark run on Windows x86-64 Release - `v0.7.1-pre` as of `12/20/2026`.
-Core suite uses one runtime worker, `cpu_pool=off`, one connection, and `cpu_budget=24`.
-Feature benchmarks use LuaJIT with separate-process mocks/services over loopback, except RTC which runs both peers in-process.
+Smoke benchmark results for `v0.7.1-pre` on Windows 11 x86-64 Release, recorded on `12/21/2026`.
 
-## Core HTTP, TCP, WebSocket, and runtime
+## Method
 
-| Scenario | Throughput | p50 | p99 | CPU | Allocs/op |
+- Host is Intel Core i9-12900K, 16 cores and 24 threads, 32 GiB RAM, Windows 11 Pro 10.0.26100.
+- Build is the default Release preset with TLS, HTTP/2, zlib, sodium, and WebRTC.
+- Core rows use one runtime worker, `cpu_pool=off`, loopback networking, and one process unless noted.
+- Rows report the median of three runs, with `[min-max]` ranges for throughput.
+- Process CPU covers every thread including the load generator, while worker CPU covers runtime I/O and CPU pool threads only.
+- RSS is current working set at scenario end from one fresh process per scenario.
+- Broker rows use a Lua protocol mock over loopback, not real NATS, Redis, or MQTT servers.
+- Service rows use a separate Selenite process over loopback. RTC peers share one Lua runtime.
+- HTTP/1 and HTTP/2 clients validate status 200 and the `ok` body.
+
+## Core
+
+| Scenario | Throughput median [range] | p50 | p99 | Process CPU us/op | Worker CPU us/op | Allocs/op | Config |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Raw TCP small | 248,201 msg/s [246,450-272,233] | 57 us | 158 us | 3.44 | 3.44 | 2.13 | 64 B, window 16 |
+| Raw TCP 64 KiB | 24,051 msg/s [23,959-24,329] | 157 us | 280 us | 39.06 | 39.06 | 2.00 | window 4 |
+| HTTP/1 low | 70,635 req/s [63,397-70,874] | 54 us | 132 us | 25.78 | 13.28 | 3.00 | 4 connections |
+| HTTP/1 medium | 70,949 req/s [69,919-71,563] | 437 us | 754 us | 26.56 | 14.06 | 3.01 | 32 connections |
+| HTTP/1 large response | 14,104 req/s [10,640-14,198] | 58 us | 148 us | 78.12 | 46.88 | 4.01 | 128 KiB, 1 in flight |
+| HTTP/1 gzip response | 377 req/s [376-378] | 42.4 ms | 44.1 ms | 2,633 | 2,602 | 17.07 | 128 KiB, 16 concurrent |
+| HTTP/1 large request | 5,889 req/s [5,790-6,298] | 95 us | 443 us | 210.94 | 148.44 | 11.01 | 256 KiB, 1 in flight |
+| HTTP/1 gzip request | 1,542 req/s [1,521-1,565] | 10.3 ms | 12.4 ms | 671.88 | 640.62 | 13.03 | 256 KiB decoded, 16 concurrent |
+| HTTP/2 TLS | 154,330 req/s [152,658-158,472] | 85 us | 200 us | 7.81 | 4.69 | 18.07 | 1 connection, 16 streams |
+| HTTP/2 gzip response | 355 req/s [354-356] | 43.9 ms | 68.9 ms | 2,953 | 2,781 | 53.44 | 128 KiB |
+| HTTP/2 gzip request | 1,037 req/s [1,026-1,053] | 14.5 ms | 30.5 ms | 984.38 | 906.25 | 50.83 | 256 KiB decoded |
+| WebSocket echo | 370,589 msg/s [365,647-375,203] | 38 us | 104 us | 6.25 | 3.12 | 3.64 | 64 B, window 16 |
+| HTTP stream | 443 streams/s [428-448], 1.73 GiB/s | 34.7 ms | 34.8 ms | 4,882.81 | 1,953.12 | 121.38 | 16 streams x 4 MiB |
+| HTTP stream gzip | 14.4 streams/s [14.3-14.5], 57.6 MiB/s | 1.10 s | 1.11 s | 73,242.19 | 1,953.12 | 353.81 | 64 MiB incompressible |
+| Callback queue 1 producer | 11.25M callbacks/s [9.73M-13.21M] | 36 us | 372 us | 0.16 | 0.00 | 0.02 | 1 producer |
+| Callback queue 4 producers | 7.25M callbacks/s [7.19M-8.91M] | 22 us | 466 us | 0.59 | 0.00 | 0.02 | 4 producers |
+| Shutdown | 2,487 shutdowns/s [2,472-2,505] | 392 us | 581 us | 312.50 | n/a | 16.00 | 8 connections, 2,500 callbacks |
+
+- HTTP/1 4 to 32 connections is saturation, not scaling. Throughput stays flat while p50 scales 8x, matching Little's law.
+- Raising HTTP/1 server workers from 1 to 4 gave 71,991, 78,623, and 77,186 req/s, so the single-threaded HTTP/1 client is also a ceiling in this harness.
+- HTTP/1 uses one TCP connection per in-flight request while HTTP/2 multiplexes 16 streams on one TLS connection. Cross-row rates are not directly comparable.
+- HTTP stream rows send 16 streams of 4 MiB each, 64 MiB total, from one writer thread. Latency is stream completion from request start, not per chunk. Gzip stream payload is incompressible.
+- Gzip response p50 is about 16 times the 2.63 ms per-request CPU because compression runs inline on one worker when `cpu_pool=off`.
+- Four callback producers are slower than one because they contend on the runtime callback queue mutex.
+- Shutdown worker CPU is not reported because runtime threads join before the end mark.
+
+## Gzip with `cpu_pool=auto`
+
+`cpu_pool=auto` uses 4 workers on this host.
+
+| Scenario | `cpu_pool=off` | off p50 | `cpu_pool=auto` [range] | auto p50 | auto Worker CPU us/op |
 |---|---:|---:|---:|---:|---:|
-| Raw TCP small (64 B, window 16) | 260,279 msg/s | 58 us | 127 us | 3.75 us/op | 2.13 |
-| Raw TCP 64 KiB (window 4) | 25,663 msg/s | 146 us | 305 us | 39.1 us/op | 2.01 |
-| HTTP/1 low (4 concurrent) | 68,960 req/s | 55 us | 130 us | 25.0 us/op | 4.00 |
-| HTTP/1 medium (32 concurrent) | 71,375 req/s | 437 us | 708 us | 26.6 us/op | 4.01 |
-| HTTP/1 large response (128 KiB) | 13,659 req/s | 61 us | 146 us | 109 us/op | 21.01 |
-| HTTP/1 gzip response (128 KiB, 16 concurrent) | 386 req/s | 41.33 ms | 42.95 ms | 2.56 ms/op | 23.07 |
-| HTTP/1 large request (256 KiB) | 7,624 req/s | 90 us | 370 us | 203 us/op | 12.01 |
-| HTTP/1 gzip request (256 KiB decoded, 16 concurrent) | 1,606 req/s | 9.70 ms | 13.57 ms | 633 us/op | 14.03 |
-| HTTP/2 TLS (16 streams) | 163,551 req/s | 82 us | 199 us | 7.81 us/op | 17.07 |
-| HTTP/2 gzip response (128 KiB) | 369 req/s | 42.46 ms | 68.22 ms | 2.75 ms/op | 47.32 |
-| HTTP/2 gzip request (256 KiB decoded) | 1,091 req/s | 14.26 ms | 29.31 ms | 984 us/op | 50.80 |
-| WebSocket echo (64 B, window 16) | 353,567 msg/s | 41 us | 87 us | 3.91 us/op | 3.66 |
-| HTTP stream (64 MiB total) | 366 streams/s (1.43 GiB/s) | 42.63 ms | 42.69 ms | 2.93 ms/op | 104.31 |
-| HTTP stream gzip (64 MiB total) | 113 streams/s (450 MiB/s) | 141.27 ms | 141.34 ms | 86.91 ms/op | 372.69 |
-| Callback queue single producer | 15.64M callbacks/s | 18 us | 203 us | 0.08 us/op | 0.02 |
-| Callback queue 4 producers | 8.98M callbacks/s | 17 us | 255 us | 0.35 us/op | 0.01 |
-| Shutdown | 2,819 shutdowns/s | 347 us | 473 us | 1.02 ms/op | 16.00 |
+| HTTP/1 gzip response 128 KiB | 377 req/s | 42.4 ms | 1,512 req/s [1,507-1,525] | 10.3 ms | 2,648 |
+| HTTP/1 gzip request 256 KiB decoded | 1,542 req/s | 10.3 ms | 7,091 req/s [6,678-7,130] | 2.19 ms | 625.00 |
+| HTTP/2 gzip response 128 KiB | 355 req/s | 43.9 ms | 1,494 req/s [1,489-1,523] | 10.3 ms | 2,718.75 |
+| HTTP/2 gzip request 256 KiB decoded | 1,037 req/s | 14.5 ms | 2,358 req/s [2,349-2,564] | 5.98 ms | 812.50 |
+| HTTP stream gzip 64 MiB | 14.4 streams/s | 1.10 s | 57.8 streams/s, 231 MiB/s | 273 ms | 68,359.38 |
 
-RSS was 7.8 MB through HTTP/1, 15.5 MB at HTTP/2, and 83.5 MB after the streaming and callback queue scenarios.
+## Memory
 
-## Broker clients: NATS, Redis, MQ
+- Raw TCP, WebSocket, shutdown, and HTTP/1 rows range from 6.6 MB to 8.3 MB.
+- HTTP/2 and gzip rows range from 8.8 MB to 14.6 MB.
+- Stream rows are 8.9 MB to 9.3 MB, and callback queue rows are 14.1 MB.
+- The earlier 83.5 MB figure was lifetime peak RSS across multiple scenarios and is not a per-scenario value.
 
-| Scenario | Throughput | p50 | p99 | Notes |
+## Broker clients (mock)
+
+These rows use a loopback Lua mock broker, not real broker servers. Rows marked `batch` report batch completion latency.
+
+| Scenario | Throughput median [range] | p50 | p99 | Config |
 |---|---:|---:|---:|---|
-| NATS publish 64 B | 580,919 msg/s | 429 us | 524 us | window=256 |
-| NATS publish 4 KiB | 160,761 msg/s | 388 us | 471 us | window=64 |
-| NATS publish 64 KiB | 28,750 msg/s | 534 us | 680 us | window=16 |
-| NATS request/reply 64 B | 117,665 req/s | 160 us | 348 us | window=32 |
-| NATS request/reply 64 B, 1 in flight | 18,317 req/s | 48 us | 127 us | window=1 |
-| NATS fanout 64 B | 784,329 msg/s | 322 us | 371 us | fanout=4 |
-| Redis PING | 23,824 ops/s | 37 us | 99 us | window=1 |
-| Redis SET 64 B, 1 in flight | 22,587 ops/s | 38 us | 105 us | window=1 |
-| Redis SET 64 B, depth 16 | 153,786 ops/s | 67 us | 142 us | window=16 |
-| Redis SET 64 B, depth 32 | 231,005 ops/s | 80 us | 349 us | window=32 |
-| Redis GET 64 B, 1 in flight | 22,378 ops/s | 38 us | 121 us | window=1 |
-| Redis GET 64 B, depth 16 | 53,828 ops/s | 77 us | 245 us | window=16 |
-| Redis GET 64 B, depth 32 | 220,355 ops/s | 89 us | 335 us | window=32 |
-| Redis pub/sub 64 B | 168,762 msg/s | 116 us | 185 us | window=32 |
-| MQ publish QoS 0, 64 B | 778,411 msg/s | 157 us | 364 us | window=128 |
-| MQ publish QoS 1, 64 B | 371,162 msg/s | 91 us | 162 us | window=64 |
-| MQ deliver 64 B | 321,023 msg/s | 115 us | 397 us | window=64 |
+| NATS publish 64 B | 565,365 msg/s [540,365-576,751] | 428 us | 738 us | batch 256 |
+| NATS publish 4 KiB | 167,411 msg/s [158,115-175,507] | 369 us | 514 us | batch 64 |
+| NATS publish 64 KiB | 26,564 msg/s [25,727-26,848] | 577 us | 863 us | batch 16 |
+| NATS request/reply 64 B | 124,407 req/s [89,610-127,253] | 135 us | 309 us | window 32 |
+| NATS request/reply 64 B, 1 in flight | 18,892 req/s [16,726-19,248] | 48 us | 111 us | window 1 |
+| NATS fanout 64 B | 777,781 msg/s [699,085-778,898] | 317 us | 483 us | batch 64, fanout 4 |
+| Redis PING | 23,558 ops/s [23,411-23,925] | 38 us | 98 us | window 1 |
+| Redis SET 64 B, 1 in flight | 22,785 ops/s [21,914-24,163] | 38 us | 107 us | window 1 |
+| Redis SET 64 B, depth 16 | 118,680 ops/s [102,261-126,845] | 69 us | 185 us | window 16 |
+| Redis SET 64 B, depth 32 | 171,404 ops/s [169,037-178,008] | 79 us | 200 us | window 32 |
+| Redis GET 64 B, 1 in flight | 24,039 ops/s [23,469-24,344] | 37 us | 86 us | window 1 |
+| Redis GET 64 B, depth 16 | 161,917 ops/s [160,475-163,652] | 68 us | 164 us | window 16 |
+| Redis GET 64 B, depth 32 | 134,071 ops/s [81,933-166,859] | 81 us | 223 us | window 32 |
+| Redis pub/sub 64 B | 182,272 msg/s [172,784-186,236] | 110 us | 192 us | window 32 |
+| MQ publish QoS 0, 64 B | 813,320 msg/s [810,760-837,457] | 146 us | 284 us | batch 128 |
+| MQ publish QoS 1, 64 B | 316,438 msg/s [265,398-343,776] | 93 us | 256 us | window 64 |
+| MQ deliver 64 B | 301,591 msg/s [199,325-434,137] | 91 us | 227 us | window 64 |
 
-## Service clients: HTTP, RPC, WebSocket, RTC
+- The earlier Redis GET depth 16 anomaly did not reproduce. GET depth 16 is 161,917 ops/s against SET depth 16 at 118,680 ops/s.
+- Mock runs are short, so Redis and MQ ranges remain wide.
 
-| Scenario | Throughput | p50 | p99 | Notes |
+## Services
+
+| Scenario | Throughput median [range] | p50 | p99 | Config |
 |---|---:|---:|---:|---|
-| HTTP GET 1 KiB | 15,566 req/s | 58 us | 149 us | 1 in flight |
-| HTTP GET 1 KiB concurrent | 38,829 req/s | 192 us | 397 us | window=8 |
-| HTTP POST 64 KiB | 7,444 req/s | 122 us | 288 us | 1 in flight |
-| HTTP POST 64 KiB concurrent | 17,904 req/s | 423 us | 845 us | window=8 |
-| HTTP GET 256 KiB | 2,602 req/s | 203 us | 8.71 ms | 1 in flight |
-| RPC call small | 12,930 req/s | 65 us | 199 us | 1 in flight |
-| RPC call small concurrent | 37,678 req/s | 395 us | 700 us | window=16 |
-| RPC batch 10 calls | 7,682 batches/s | 119 us | 236 us | 10 calls per batch |
-| RPC notify | 14,609 req/s | 62 us | 146 us | 1 in flight |
-| WebSocket echo text 64 B | 288,726 msg/s | 53 us | 103 us | window=16 |
-| WebSocket echo binary 64 B | 287,771 msg/s | 53 us | 129 us | window=16 |
-| WebSocket echo text 4 KiB | 145,255 msg/s | 108 us | 178 us | window=16 |
-| RTC data channel echo 1 KiB | 25,985 msg/s | 595 us | 991 us | in-process peers, window=16 |
-| RTC peer open/close cycle | 1.0 cycle/s | 1.01 s | 1.01 s | in-process |
+| HTTP GET 1 KiB | 16,274 req/s [15,817-16,344] | 56 us | 141 us | 1 in flight |
+| HTTP GET 1 KiB concurrent | 38,931 req/s [38,014-39,092] | 191 us | 384 us | window 8 |
+| HTTP POST 64 KiB | 7,186 req/s [7,084-7,574] | 125 us | 291 us | 1 in flight |
+| HTTP POST 64 KiB concurrent | 17,162 req/s [16,890-17,709] | 435 us | 907 us | window 8 |
+| HTTP GET 256 KiB | 2,789 req/s [2,329-3,075] | 186 us | 8.35 ms | 1 in flight |
+| RPC call small | 13,743 req/s [13,252-14,177] | 63 us | 181 us | 1 in flight |
+| RPC call small concurrent | 35,454 req/s [34,061-36,739] | 419 us | 839 us | window 16 |
+| RPC batch 10 calls | 7,286 batches/s [6,818-7,604] | 125 us | 260 us | 10 calls per batch |
+| RPC notify | 12,063 req/s [10,282-14,726] | 70 us | 177 us | 1 in flight |
+| WebSocket echo text 64 B | 277,959 msg/s [272,862-281,988] | 54 us | 135 us | window 16 |
+| WebSocket echo binary 64 B | 282,422 msg/s [249,121-283,566] | 53 us | 138 us | window 16 |
+| WebSocket echo text 4 KiB | 138,915 msg/s [136,686-139,042] | 110 us | 237 us | window 16 |
+| RTC data channel echo 1 KiB | 25,120 msg/s [24,805-25,467] | 618 us | 953 us | in-process peers, window 16 |
+| RTC peer open/close cycle | 1.0 cycle/s | 1.016 s | 1.021 s | in-process, connect 1.017 s, teardown 0.3 ms |
 
-## Compute primitives: Buffer, Codecs, Sodium
+- HTTP GET 256 KiB has a residual tail: p50 is 186 us, p99 is 8.35 ms, and p99.9 is 19.3 ms. The tail reproduces with Lua GC stopped on both client and server and remains under investigation.
+- RTC echo runs both peers on one Lua runtime with 1 KiB payloads, while WebSocket rows use separate processes and smaller payloads.
+- RTC cycle time is dominated by the libdatachannel DTLS/SCTP handshake. ICE connects in milliseconds and channel open completes near 1.01 s, not from a benchmark timeout.
 
-| Scenario | Throughput | Time/op | Bandwidth |
+## Compute primitives
+
+Buffer u32 and u64 rows perform four Lua calls per operation, so their times reflect dispatch overhead and report no bandwidth.
+
+| Scenario | Throughput median [range] | Time/op | Payload rate |
 |---|---:|---:|---:|
-| Buffer u32 write+read | 3.65M ops/s | 274 ns | 29 MB/s |
-| Buffer u64 write+read | 3.51M ops/s | 285 ns | 56 MB/s |
-| Buffer string 4 KiB write+read | 409,216 ops/s | 2.44 us | 3.35 GB/s |
-| Buffer string 64 KiB write+read | 26,157 ops/s | 38.23 us | 3.43 GB/s |
-| Buffer hex encode 64 B | 5.50M ops/s | 182 ns | 352 MB/s |
-| Buffer base64 encode 64 B | 5.80M ops/s | 172 ns | 371 MB/s |
-| Codecs base64 decode 4 KiB | 312,591 ops/s | 3.20 us | 1.28 GB/s |
-| Codecs base64 decode 64 KiB | 19,605 ops/s | 51.01 us | 1.28 GB/s |
-| Codecs hex decode 64 KiB | 13,984 ops/s | 71.51 us | 916 MB/s |
-| Codecs JSON encode array 64 KiB | 3,202 ops/s | 312.34 us | 210 MB/s |
-| Codecs JSON decode array 64 KiB | 3,038 ops/s | 329.14 us | 199 MB/s |
-| Codecs JSON decode object 1 KiB | 62,210 ops/s | 16.07 us | 63 MB/s |
-| Codecs XML parse element+attribute | 75,371 ops/s | 13.27 us | 76 MB/s |
-| Codecs CSV decode 64 rows | 25,982 ops/s | 38.49 us | 68 MB/s |
-| Codecs form decode 22 fields | 398,095 ops/s | 2.51 us | 179 MB/s |
-| Sodium SHA-256 1 KiB | 369,040 ops/s | 2.71 us | 378 MB/s |
-| Sodium SHA-256 64 KiB | 6,387 ops/s | 156.56 us | 419 MB/s |
-| Sodium HMAC-SHA256 1 KiB | 304,654 ops/s | 3.28 us | 312 MB/s |
-| Sodium secretbox enc+dec 1 KiB | 329,852 ops/s | 3.03 us | 676 MB/s |
-| Sodium secretbox enc+dec 64 KiB | 8,712 ops/s | 114.78 us | 1.14 GB/s |
-| Sodium sign+verify 1 KiB | 11,416 ops/s | 87.60 us | 23 MB/s |
-| Sodium randombytes 32 B | 6.12M ops/s | 163 ns | 196 MB/s |
-| Sodium AEAD ChaCha20 enc+dec 1 KiB | 459,538 ops/s | 2.18 us | 941 MB/s |
-| Sodium AEAD XChaCha20 enc+dec 1 KiB | 427,307 ops/s | 2.34 us | 875 MB/s |
-| Sodium AEAD AES-256-GCM enc+dec 1 KiB | 1.28M ops/s | 779 ns | 2.63 GB/s |
-| Sodium AEAD AEGIS-256 enc+dec 1 KiB | 1.46M ops/s | 686 ns | 2.99 GB/s |
+| Buffer u32 seek/write/seek/read | 3.68M ops/s [3.62M-3.72M] | 276 ns | n/a |
+| Buffer u64 seek/write/seek/read | 3.64M ops/s [3.60M-3.69M] | 278 ns | n/a |
+| Buffer string write+read 4 KiB | 432,085 ops/s [418,620-441,594] | 2.39 us | 3.43 GB/s |
+| Buffer string write+read 64 KiB | 31,231 ops/s [29,505-31,510] | 33.89 us | 3.87 GB/s |
+| Buffer hex encode 64 B | 5.75M ops/s [5.73M-5.82M] | 174 ns | 368 MB/s |
+| Buffer base64 encode 64 B | 6.05M ops/s [6.02M-6.13M] | 166 ns | 385 MB/s |
+| Codecs base64 decode 4 KiB | 310,967 ops/s [310,195-311,786] | 3.22 us | 1.27 GB/s |
+| Codecs base64 decode 64 KiB | 19,931 ops/s [19,072-20,004] | 52.4 us | 1.25 GB/s |
+| Codecs hex decode 64 KiB | 13,767 ops/s [13,441-13,817] | 72.4 us | 906 MB/s |
+| Codecs JSON encode array 64 KiB | 3,147 ops/s [3,113-3,183] | 314 us | 209 MB/s |
+| Codecs JSON decode array 64 KiB | 3,051 ops/s [3,011-3,081] | 332 us | 197 MB/s |
+| Codecs JSON decode object 1 KiB | 62,133 ops/s [61,387-62,832] | 16.3 us | 62 MB/s |
+| Codecs XML parse element+attribute | 76,701 ops/s [75,510-77,002] | 13.0 us | 77 MB/s |
+| Codecs CSV decode 64 rows | 25,694 ops/s [25,409-26,228] | 38.1 us | 69 MB/s |
+| Codecs form decode 22 fields | 397,793 ops/s [394,560-397,881] | 2.51 us | 179 MB/s |
+| Sodium SHA-256 1 KiB | 365,760 ops/s [365,592-367,178] | 2.72 us | 376 MB/s |
+| Sodium SHA-256 64 KiB | 6,335 ops/s [6,275-6,388] | 157.9 us | 415 MB/s |
+| Sodium HMAC-SHA256 1 KiB | 299,414 ops/s [291,320-301,155] | 3.43 us | 298 MB/s |
+| Sodium secretbox enc+dec 1 KiB | 329,019 ops/s [326,106-330,639] | 3.07 us | 668 MB/s |
+| Sodium secretbox enc+dec 64 KiB | 8,616 ops/s [8,595-8,680] | 116.4 us | 1.13 GB/s |
+| Sodium sign+verify 1 KiB | 11,320 ops/s [11,266-11,486] | 88.8 us | 23 MB/s |
+| Sodium randombytes 32 B | 6.09M ops/s [6.04M-6.29M] | 164 ns | 195 MB/s |
+| Sodium AEAD ChaCha20 enc+dec 1 KiB | 455,870 ops/s [446,460-457,254] | 2.24 us | 914 MB/s |
+| Sodium AEAD XChaCha20 enc+dec 1 KiB | 425,980 ops/s [414,498-429,650] | 2.41 us | 849 MB/s |
+| Sodium AEAD AES-256-GCM enc+dec 1 KiB | 1.28M ops/s [1.26M-1.28M] | 779 ns | 2.63 GB/s |
+| Sodium AEAD AEGIS-256 enc+dec 1 KiB | 1.43M ops/s [1.41M-1.44M] | 694 ns | 2.95 GB/s |
+
+## Limits
+
+- These are single-host loopback smoke results, not production capacity proof.
+- Broker rows use mocks, and the HTTP/1 client harness is single-threaded.
+- The HTTP GET 256 KiB tail and occasional multi-millisecond p99.9 outliers remain unresolved.
