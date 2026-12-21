@@ -18,3 +18,6 @@
 - [Codecs](Codecs)
 - [Buffer](Buffer)
 - [Utilities](Util)
+
+**Appendix**
+- [Performance](Performance)
