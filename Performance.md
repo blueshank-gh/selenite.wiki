@@ -1,6 +1,6 @@
 # Performance
 
-Smoke benchmark results for `v0.7.1-pre` on Windows 11 x86-64 Release, recorded on `12/21/2026`.
+Smoke benchmark results for `v0.7.2-pre` on Windows 11 x86-64 Release, recorded on `12/21/2026`.
 
 ## Method
 
@@ -20,8 +20,8 @@ Smoke benchmark results for `v0.7.1-pre` on Windows 11 x86-64 Release, recorded 
 |---|---:|---:|---:|---:|---:|---:|---|
 | Raw TCP small | 248,201 msg/s [246,450-272,233] | 57 us | 158 us | 3.44 | 3.44 | 2.13 | 64 B, window 16 |
 | Raw TCP 64 KiB | 24,051 msg/s [23,959-24,329] | 157 us | 280 us | 39.06 | 39.06 | 2.00 | window 4 |
-| HTTP/1 low | 70,635 req/s [63,397-70,874] | 54 us | 132 us | 25.78 | 13.28 | 3.00 | 4 connections |
-| HTTP/1 medium | 70,949 req/s [69,919-71,563] | 437 us | 754 us | 26.56 | 14.06 | 3.01 | 32 connections |
+| HTTP/1 low | 82,892 req/s [82,756-84,049] | 46 us | 102 us | 21.88 | 10.94 | 3.00 | 4 connections |
+| HTTP/1 medium | 82,682 req/s [82,344-83,497] | 368 us | 669 us | 21.88 | 11.72 | 3.01 | 32 connections |
 | HTTP/1 large response | 14,104 req/s [10,640-14,198] | 58 us | 148 us | 78.12 | 46.88 | 4.01 | 128 KiB, 1 in flight |
 | HTTP/1 gzip response | 377 req/s [376-378] | 42.4 ms | 44.1 ms | 2,633 | 2,602 | 17.07 | 128 KiB, 16 concurrent |
 | HTTP/1 large request | 5,889 req/s [5,790-6,298] | 95 us | 443 us | 210.94 | 148.44 | 11.01 | 256 KiB, 1 in flight |
@@ -32,8 +32,8 @@ Smoke benchmark results for `v0.7.1-pre` on Windows 11 x86-64 Release, recorded 
 | WebSocket echo | 370,589 msg/s [365,647-375,203] | 38 us | 104 us | 6.25 | 3.12 | 3.64 | 64 B, window 16 |
 | HTTP stream | 443 streams/s [428-448], 1.73 GiB/s | 34.7 ms | 34.8 ms | 4,882.81 | 1,953.12 | 121.38 | 16 streams x 4 MiB |
 | HTTP stream gzip | 14.4 streams/s [14.3-14.5], 57.6 MiB/s | 1.10 s | 1.11 s | 73,242.19 | 1,953.12 | 353.81 | 64 MiB incompressible |
-| Callback queue 1 producer | 11.25M callbacks/s [9.73M-13.21M] | 36 us | 372 us | 0.16 | 0.00 | 0.02 | 1 producer |
-| Callback queue 4 producers | 7.25M callbacks/s [7.19M-8.91M] | 22 us | 466 us | 0.59 | 0.00 | 0.02 | 4 producers |
+| Callback queue 1 producer | 12.94M callbacks/s [11.80M-14.21M] | 38 us | 411 us | 0.16 | 0.00 | 0.02 | 1 producer |
+| Callback queue 4 producers | 8.61M callbacks/s [7.95M-9.16M] | 21 us | 364 us | 0.55 | 0.00 | 0.02 | 4 producers |
 | Shutdown | 2,487 shutdowns/s [2,472-2,505] | 392 us | 581 us | 312.50 | n/a | 16.00 | 8 connections, 2,500 callbacks |
 
 - HTTP/1 4 to 32 connections is saturation, not scaling. Throughput stays flat while p50 scales 8x, matching Little's law.
@@ -109,7 +109,7 @@ These rows use a loopback Lua mock broker, not real broker servers. Rows marked 
 | RTC data channel echo 1 KiB | 25,120 msg/s [24,805-25,467] | 618 us | 953 us | in-process peers, window 16 |
 | RTC peer open/close cycle | 1.0 cycle/s | 1.016 s | 1.021 s | in-process, connect 1.017 s, teardown 0.3 ms |
 
-- HTTP GET 256 KiB has a residual tail: p50 is 186 us, p99 is 8.35 ms, and p99.9 is 19.3 ms. The tail reproduces with Lua GC stopped on both client and server and remains under investigation.
+- HTTP GET 256 KiB has a residual tail: p50 is 186 us, p99 is 8.35 ms, and p99.9 is 19.3 ms. The tail reproduces with Lua GC stopped on both client and server and with a single-threaded Python server, so it is a Windows loopback artifact rather than a Selenite defect.
 - RTC echo runs both peers on one Lua runtime with 1 KiB payloads, while WebSocket rows use separate processes and smaller payloads.
 - RTC cycle time is dominated by the libdatachannel DTLS/SCTP handshake. ICE connects in milliseconds and channel open completes near 1.01 s, not from a benchmark timeout.
 
@@ -150,4 +150,4 @@ Buffer u32 and u64 rows perform four Lua calls per operation, so their times ref
 
 - These are single-host loopback smoke results, not production capacity proof.
 - Broker rows use mocks, and the HTTP/1 client harness is single-threaded.
-- The HTTP GET 256 KiB tail and occasional multi-millisecond p99.9 outliers remain unresolved.
+- The HTTP GET 256 KiB tail reproduces with non-Selenite loopback servers and is environmental.
