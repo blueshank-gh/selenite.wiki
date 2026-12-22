@@ -1,6 +1,13 @@
 # Performance
 
-Smoke benchmark results for `v0.7.3-pre` on Windows 11 x86-64 Release, recorded on `12/22/2026`.
+Smoke benchmark results for `v0.7.3-pre` on Windows 11 x86-64 Release, recorded on `12/22/2026`.\
+**Keep in mind these benchmarks are done by myself, which is already huge bias especially with my system setup.**\
+I highly recommend anyone coming across this to not consider these as evidence.\
+Instead I would look for independent benchmarks from others or doing this yourself.\
+I use these benchmarks to check for issues pertaining to selenite itself, not as a leaderboard.
+
+Community deserves to perform their own benchmarks and evaluate based on their own use-cases, rather than a single person who is the maintainer doing it.\
+If you have evidence, want to contribute to changing the benchmarks or make an official statement on them, feel free to let me know in the github issues.
 
 ## Method
 
