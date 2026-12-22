@@ -216,7 +216,7 @@ local server = selenite.http.serve({ host = "127.0.0.1", port = 8080 })
 | `tls` | boolean | false | Listener TLS switch, true or `cert_pem`/`key_pem` accepts `https` |
 | `cert_pem` | string | nil | Inline PEM certificate chain, enables TLS |
 | `key_pem` | string | nil | Inline PEM private key, enables TLS |
-| `io_workers` | string or integer | `"1"` | I/O worker count, `"auto"` or an integer capped by runtime `io_threads` |
+| `io_workers` | string or integer | `"1"` | I/O worker count, `0` for inline I/O, `"auto"`, or an integer capped by runtime `io_threads` |
 
 - Startup-only options are `host`, `port`, `on_request`, `on_error`, `tls`, `cert_pem`, `key_pem`, `backlog`, `http2`, `http3`, `alt_svc`, and `io_workers`.
 - Other server options are tunable at runtime through `server:configure`, and `server:config` reports their current values.
@@ -224,8 +224,12 @@ local server = selenite.http.serve({ host = "127.0.0.1", port = 8080 })
 - Timeouts use `0` to disable the timer, and negative values reset to the default timeout.
 - `max_response_bytes` defaults to the initial `max_body_bytes` value and is independent of it after creation.
 - `max_response_bytes` caps buffered `res:send` and `res:json` responses only, and streaming responses are not capped.
+- `io_workers = 0` runs the server inline on the owner thread and switches an idle online runtime to inline `io_threads = 0`.
 - `io_workers = "auto"` resolves from the runtime CPU budget and is capped by the runtime `io_threads`.
+  - A one-core CPU budget selects inline mode.
 - An integer above the runtime `io_threads` returns `nil, "io_workers_unavailable"`.
+- Explicit positive `io_workers` on an inline runtime returns `nil, "io_workers_unavailable"`.
+- Omitting `io_workers` selects `0` on an inline runtime and `1` otherwise.
 - Invalid values return `nil, "invalid_argument"`.
 - Calls on the same explicit host and port in the same runtime return the existing server userdata instead of attempting a second bind.
   - If the repeated call supplies an options table, its tunable options are validated and applied.
@@ -732,7 +736,7 @@ Errors use the shared error table with `code` and `message`.
 | `tls_unavailable` | TLS without TLS support |
 | `tls_error` | Bad certificate or key PEM, or TLS handshake failure |
 | `http2_unavailable` | `http2 = true` without HTTP/2 support |
-| `io_workers_unavailable` | Server `io_workers` exceeds the runtime `io_threads` |
+| `io_workers_unavailable` | Server `io_workers` exceeds the runtime `io_threads` or inline mode cannot be enabled |
 | `http3_unavailable` | HTTP/3 requested when unavailable |
 | `response_too_large` | Buffered response exceeds `max_response_bytes` |
 | `too_large` | Parser body exceeds the effective limit or JSON input cap |

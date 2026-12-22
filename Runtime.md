@@ -92,12 +92,14 @@ selenite.runtime.configure(options) -> stats | nil, code, message
 | `max_tasks` | integer | 128 | Default maximum ready handler tasks resumed by `runtime()` or `poll()` |
 | `max_errors` | integer | 256 | Maximum queued callback errors, 1 to 65536 |
 | `max_error_bytes` | integer | 1048576 | Maximum queued error source and message bytes, 1 to 67108864 |
-| `io_threads` | string or integer | 1 | I/O worker count, `"auto"` or an integer from 1 to 64 |
+| `io_threads` | string or integer | 1 | I/O worker count, `"auto"` or an integer from 0 to 64 |
 | `cpu_threads` | string or integer | `"off"` | CPU pool worker count, `"off"`, `"auto"`, or an integer from 1 to 8 |
 | `cpu_force` | boolean | `false` | Allow explicit `cpu_threads` above the CPU budget |
 
-- `io_threads = "auto"` uses 1 worker at budgets of 2 or fewer CPUs.
+- `io_threads = 0` runs all I/O inline on the owner thread with no I/O worker threads.
+- `io_threads = "auto"` uses inline mode at budgets of 1 or fewer CPUs and 1 worker at a budget of 2 CPUs.
 - Larger budgets use up to 8 I/O workers.
+- Inline I/O runs during `runtime()` polls and blocking `runtime.wait()` calls.
 - `cpu_threads = "auto"` disables the pool when `io_workers * 2 >= cpu_budget`.
 - Explicit `cpu_threads` values are clamped so `io_workers + cpu_workers + 1 <= cpu_budget`.
   - `cpu_force = true` skips the clamp.
@@ -138,7 +140,7 @@ selenite.runtime([options]) -> stats, errors
 | `dropped` | integer | Events dropped because the queue was full |
 | `overflow` | string | Active overflow mode, `"drop"` or `"error"` |
 | `last_error` | string or nil | `"queue_full"` after a full-queue error under `"error"` overflow |
-| `io_workers` | integer | Current I/O worker count |
+| `io_workers` | integer | Current I/O worker count, `0` for inline I/O |
 | `cpu_budget` | integer | Detected effective CPU budget |
 | `cpu_workers` | integer | Effective CPU pool worker count |
 | `cpu_workers_requested` | integer | Requested CPU pool worker count before budget clamping |
