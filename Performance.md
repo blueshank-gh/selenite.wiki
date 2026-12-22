@@ -1,6 +1,6 @@
 # Performance
 
-Smoke benchmark results for `v0.7.3-pre` on Windows 11 x86-64 Release, recorded on `12/22/2026`.\
+Smoke benchmark results for `v0.7.4-pre` on Windows 11 x86-64 Release, recorded on `12/22/2026`.\
 **Keep in mind these benchmarks are done by myself, which is already huge bias especially with my system setup.**\
 I highly recommend anyone coming across this to not consider these as evidence.\
 Instead I would look for independent benchmarks from others or doing this yourself.\
@@ -63,7 +63,9 @@ If you have evidence, want to contribute to changing the benchmarks or make an o
 
 `bench/https-hello` serves TLS 1.3 over HTTP/1.1 with 50 keep-alive connections, a LuaJIT handler, and bombardier 2.0.2 over loopback on the same host.
 Each entry receives a 3 s warmup and five 5 s measured runs, and the table reports medians.
-Selenite serves with `http2 = false` and OpenSSL 3.5.10.
+Selenite serves with `http2 = false` and OpenSSL 3.5.10.\
+Rust rows use Rust 1.100.1 with hyper 1.13.1, rustls, and Tokio, the sharded row uses eight single-thread worker runtimes with round-robin connection assignment.\
+Rust and Selenite rows pin the server process to P-cores on the hybrid host so Windows does not migrate hidden benchmark processes to E-cores.
 
 | Group | Benchmark | req/s (median) | req/s [min-max] | Mean latency | p99 | Server cores | Peak working set |
 |---|---|---:|---:|---:|---:|---:|---:|
@@ -78,14 +80,20 @@ Selenite serves with `http2 = false` and OpenSSL 3.5.10.
 | Native | Node 26.15.0 (node:https) | 64,027 | 63,275-65,044 | 0.78 ms | 1.20 ms | 1.00 | 111.5 MiB |
 | Go | Go 1.27.5 net/http | 201,757 | 198,161-204,487 | 0.25 ms | 1.52 ms | 10.43 | 29.9 MiB |
 | Go | Go 1.27.5 fasthttp 1.84.0 | 289,511 | 278,290-291,124 | 0.17 ms | 1.26 ms | 10.76 | 22.1 MiB |
-| Rust | Rust 1.98.1 hyper 1.13.1 + rustls | 188,871 | 187,475-189,915 | 0.26 ms | 0.61 ms | 6.31 | 12.6 MiB |
-| Selenite | Selenite 0.7.3-pre LuaJIT 1 I/O worker | 76,568 | 75,119-77,492 | 0.65 ms | 1.11 ms | 1.30 | 17.9 MiB |
-| Selenite | Selenite 0.7.3-pre LuaJIT 4 I/O workers | 196,729 | 196,152-198,367 | 0.25 ms | 1.50 ms | 4.63 | 18.5 MiB |
+| Rust | Rust 1.100.1 hyper 1.13.1 + rustls | 193,730 | 192,520-200,552 | 0.26 ms | 1.00 ms | 6.01 | 10.9 MiB |
+| Rust | Rust 1.100.1 hyper 1.13.1 + rustls with 8 I/O shards | 297,620 | 295,360-303,235 | 0.17 ms | 1.50 ms | 7.92 | 9.0 MiB |
+| Selenite | Selenite 0.7.4-pre LuaJIT 1 I/O worker | 73,408 | 73,167-74,273 | 0.68 ms | 1.15 ms | 1.27 | 17.9 MiB |
+| Selenite | Selenite 0.7.4-pre LuaJIT 4 I/O workers | 198,545 | 196,763-203,475 | 0.25 ms | 1.51 ms | 4.74 | 18.5 MiB |
+| Selenite | Selenite 0.7.4-pre LuaJIT 6 I/O workers | 246,765 | 246,213-248,386 | 0.20 ms | 1.50 ms | 6.81 | 18.9 MiB |
+| Selenite | Selenite 0.7.4-pre LuaJIT 8 I/O workers | 254,737 | 253,781-266,431 | 0.20 ms | 1.50 ms | 7.63 | 19.3 MiB |
 
-- Selenite 1w reaches 76,568 req/s at 1.30 cores.
-- Selenite 4w reaches 196,729 req/s at 4.63 cores.
+- Selenite 1w reaches 73,408 req/s at 1.27 cores, and 4w reaches 198,545 req/s at 4.74 cores.
+  - The 1w rate is below the previous run because request-table and response framing work now runs on the saturated I/O shard.
+- Selenite 6w reaches 246,765 req/s at 6.81 cores, and 8w reaches 254,737 req/s at 7.63 cores.
+- Rust hyper shards reaches 297,620 req/s at 7.92 cores, while multi-threaded Rust hyper reaches 193,730 req/s at 6.01 cores.
 - Single-threaded Bun and Deno native rows reach 83,379 and 82,572 req/s at about one core, while Node reaches 64,027 req/s.
-- Go and Rust rows use multiple cores, so compare them with Selenite 4w by throughput and cores together.
+- Go and Rust rows use multiple cores, so compare them with Selenite by throughput and server cores together.
+  - At 8 workers, Rust hyper shards is about 17% faster than Selenite 8w while using 7.92 versus 7.63 server cores.
 - This harness differs from the Core HTTP/1 rows, which use plaintext loopback with an in-process C++ handler.
   - Rates from the two harnesses are not directly comparable.
 
