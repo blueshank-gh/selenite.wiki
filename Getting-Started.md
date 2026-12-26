@@ -146,7 +146,8 @@ local selenite = require("selenite")
 TLS is chosen at runtime from the URL scheme:
 
 - `http` and `ws` stay plaintext.
-- `https` and `wss` require TLS, and so do raw TCP with `options.tls = true`, `mqtts://`, `tls://` for NATS, and `rediss://` or `valkeys://` for Redis.
+- `https` and `wss` require TLS, and so do raw TCP with `options.tls = true`, `mqtts://`, `tls://` for NATS, `rediss://` or `valkeys://` for Redis, and SQL URLs with `sslmode=require`, `ssl-mode=required`, or `mysqls://` and `mariadbs://` schemes.
+- SQL `postgres://` and `mysql://` URLs default to `ssl_mode = "prefer"` and fall back only when the server declines TLS.
 
 `SELENITE_ENABLE_TLS` defaults to `ON`:
 
@@ -199,6 +200,25 @@ Disable it explicitly:
 cmake --preset linux-x64 -DSELENITE_ENABLE_SODIUM=OFF
 cmake --build --preset linux-x64-release --parallel
 ```
+
+## SQL drivers
+
+`selenite.sql` provides Postgres and MySQL/MariaDB wire-protocol clients with no native database library dependency.
+
+- `SELENITE_ENABLE_POSTGRES` defaults to `ON` and controls `selenite.sql.postgres`.
+- `SELENITE_ENABLE_MYSQL` defaults to `ON` and controls `selenite.sql.mysql`.
+- A disabled driver subtable is absent, and `selenite.sql` is absent when both drivers are disabled.
+- TLS support follows `SELENITE_ENABLE_TLS`. SQL still builds without TLS, and TLS-required modes return `tls_unavailable`.
+- Auth crypto (MD5, SHA-1, SHA-256, HMAC, PBKDF2, and base64) is internal, so no OpenSSL Crypto or other library is needed when TLS is disabled.
+
+Disable a driver explicitly:
+
+```powershell
+cmake --preset windows-x64 -DSELENITE_ENABLE_POSTGRES=OFF -DSELENITE_ENABLE_MYSQL=OFF
+cmake --build --preset release --parallel
+```
+
+See [SQL](SQL) for URLs, auth modes, options, and the Lua API.
 
 ## Compression
 

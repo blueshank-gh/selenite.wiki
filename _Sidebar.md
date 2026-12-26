@@ -13,6 +13,7 @@
 - [MQ (MQTT)](MQ)
 - [NATS](NATS)
 - [Redis](Redis)
+- [SQL](SQL)
 - [RTC](RTC)
 - [Sodium](Sodium)
 - [Codecs](Codecs)

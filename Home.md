@@ -59,6 +59,7 @@ See [Runtime](Runtime) for the pump, stats, error shape, and handle rules.
 | `selenite.mq` | MQTT 3.1.1 client, QoS 0/1/2, reconnect | Implemented |
 | `selenite.nats` | NATS core plus JetStream/KV/object store subsets | Implemented |
 | `selenite.redis` | RESP2 and RESP3 client for Redis and Valkey | Implemented |
+| `selenite.sql` | Postgres and MySQL/MariaDB wire-protocol clients | Implemented, default on |
 | `selenite.sodium` | libsodium wrappers | Implemented, default on |
 | `selenite.util` | Clock, sleep, await, UUID, URL, address resolve | Implemented |
 | `selenite.rtc` | WebRTC data channels | Implemented, default on |
@@ -68,5 +69,5 @@ See [Runtime](Runtime) for the pump, stats, error shape, and handle rules.
 - [Getting Started](Getting-Started): requirements, CMake presets, TLS, HTTP/2, HTTP/3, zlib, sodium defaults, and testing.
 - [Runtime](Runtime): pump, queue, handle lifetime, errors.
 - [HTTP](HTTP), [WebSocket](WebSocket), [Raw](Raw): transports.
-- [RPC](RPC), [MQ](MQ), [NATS](NATS), [Redis](Redis): application protocols.
+- [RPC](RPC), [MQ](MQ), [NATS](NATS), [Redis](Redis), [SQL](SQL): application protocols.
 - [Sodium](Sodium), [Codecs](Codecs), [Buffer](Buffer), [Util](Util): helpers.
